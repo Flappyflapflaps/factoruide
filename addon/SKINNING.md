@@ -40,3 +40,13 @@ own options (AddOns, Factoruide): the game draws them.
 
 `FactoruideAPI.GetFrames()` returns `{ { frame = ..., kind = ... }, ... }` for the frames made so
 far. `FactoruideAPI.version` is 2 since the frames above (1: `FactoruideNext`, `FactoruideTalents`).
+
+## The game's action bars and minimap
+
+With `hudBars` and `hudMap` on (Immersion in `/fg`, on by default), `HudBars.lua` and `HudMap.lua`
+restyle the game's own action buttons and minimap in place: smoked glass slots with an ember rim on
+a glass panel, an amber XP bar, a parchment globe with a gold ring and gold coins for the minimap's
+buttons. Nothing is moved off the game's frames or reparented, so Edit Mode still places them. They
+stand aside when another add-on draws those frames (ElvUI, Bartender4, ClassicUI, SexyMap,
+BasicMinimap); with Masque the buttons keep Masque's look. The textures are drawn by
+`addon/tools/hud_media.py` into `Factoruide_Guide/Media/Hud/`.

@@ -257,4 +257,11 @@ FG.Locales.zhCN = {
     ["%s: %d steps left"] = "%s：剩余 %d 步",
     ["Skip the dungeon"] = "跳过地下城",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "将地下城中未完成的步骤标记为完成：其未完成的任务被搁置。",
+    ["Experience"] = "经验",
+    ["%s / %s (%d%%)"] = "%s / %s (%d%%)",
+    ["Rested: %s (%d%% of the level)"] = "休息：%s（本级的 %d%%）",
+    ["To the next level: %s"] = "距下一级：%s",
+    ["Time"] = "时间",
+    ["Left click: the game's clock and stopwatch"] = "左键：游戏的时钟和秒表",
+    ["Right click: the calendar"] = "右键：日历",
 }

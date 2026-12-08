@@ -257,4 +257,11 @@ FG.Locales.deDE = {
     ["%s: %d steps left"] = "%s: noch %d Schritte",
     ["Skip the dungeon"] = "Dungeon überspringen",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "Markiert die nicht erledigten Schritte des Dungeons als erledigt: seine unfertigen Quests werden beiseitegelassen.",
+    ["Experience"] = "Erfahrung",
+    ["%s / %s (%d%%)"] = "%s / %s (%d %%)",
+    ["Rested: %s (%d%% of the level)"] = "Erholt: %s (%d %% der Stufe)",
+    ["To the next level: %s"] = "Bis zur nächsten Stufe: %s",
+    ["Time"] = "Uhrzeit",
+    ["Left click: the game's clock and stopwatch"] = "Linksklick: Uhr und Stoppuhr des Spiels",
+    ["Right click: the calendar"] = "Rechtsklick: der Kalender",
 }

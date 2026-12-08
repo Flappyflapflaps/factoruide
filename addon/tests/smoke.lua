@@ -2703,6 +2703,137 @@ print("compass points ok")
 assert(FG.Poulpix.Alpha(0.2, false) == 0.2 and FG.Poulpix.Alpha(0.2, true) == 1, "faded, full under the mouse")
 print("poulpix ok")
 
+-- Action bar and minimap style: pure helpers, then the style applied on stand-ins of the game's
+-- frames (12 + 12 buttons, a minimap with its tracking button and calendar).
+do
+    local Hud, HudBars, HudMap = FG.Hud, FG.HudBars, FG.HudMap
+    local l, b, r, t = HudBars.Union({ { 10, 0, 50, 40 }, { 0, 45, 60, 90 } })
+    assert(l == 0 and b == 0 and r == 60 and t == 90, "union of the rows")
+    assert(HudBars.Union({}) == nil, "no rows, no panel")
+    local done, rested = HudBars.XpParts(250, 1000, 500)
+    assert(done == 0.25 and rested == 0.75, "xp and rested parts")
+    done, rested = HudBars.XpParts(900, 1000, 5000)
+    assert(done == 0.9 and rested == 1, "rested capped at the level")
+    assert(HudBars.XpParts(1, 0) == nil and HudBars.XpParts(nil, 10) == nil, "no xp to show")
+    assert(Hud.Big(1234567) == "1,234,567" and Hud.Big(999) == "999", "thousands")
+    local x, y = HudMap.ArcPoint(180, 10)
+    assert(math.abs(x + 10) < 1e-9 and math.abs(y) < 1e-9, "left of the map")
+    assert(Hud.Num(5) == 5 and Hud.Num({}) == nil and Hud.Num(nil) == nil, "numbers only")
+    assert(HudBars.Owner() == nil and HudMap.Owner() == nil, "nobody else draws them here")
+
+    -- Stand-ins: a frame with a place on the screen.
+    local function Placed(name, parent, left, bottom, w, h)
+        local f = CreateFrame("Button", name, parent)
+        _G[name] = f
+        function f:GetLeft() return left end
+        function f:GetBottom() return bottom end
+        function f:GetRight() return left + w end
+        function f:GetTop() return bottom + h end
+        function f:GetWidth() return w end
+        function f:GetHeight() return h end
+        function f:GetEffectiveScale() return 1 end
+        function f:IsVisible() return true end
+        local points = {}
+        function f:ClearAllPoints() points = {} end
+        function f:SetPoint(...) points[#points + 1] = { ... } end
+        function f:GetPoint(i) return unpack(points[i or 1] or {}) end
+        local textures = {}
+        f.textures = textures
+        function f:CreateTexture(...)
+            local tex = stub()
+            textures[#textures + 1] = tex
+            function tex:SetTexture(path) self.path = path end
+            function tex:SetAlpha(a) self.alpha = a end
+            return tex
+        end
+        return f
+    end
+    local saved = { UIParent = UIParent, hook = hooksecurefunc }
+    local hooked = 0
+    hooksecurefunc = function(target, method, fn)
+        local original = target[method]
+        target[method] = function(...)
+            original(...)
+            fn(...)
+        end
+        hooked = hooked + 1
+    end
+    -- On a client without Edit Mode (Classic Era, TBC) the style stands aside.
+    HudBars.status = {}
+    HudBars:Apply()
+    assert(HudBars.status.owner and not HudBars.status.applied, "not on the classic interface")
+    EditModeManagerFrame = {}
+    UIParent = Placed("UIParent", nil, 0, 0, 1920, 1080)
+    local main = Placed("MainActionBar", UIParent, 600, 0, 600, 45)
+    main.BorderArt = stub()
+    local art = 0
+    function main.BorderArt:SetAlpha(a) art = a end
+    local row2 = Placed("MultiBarBottomLeft", UIParent, 600, 50, 600, 45)
+    local first
+    for i = 1, 12 do
+        local button = Placed("ActionButton" .. i, main, 600 + (i - 1) * 50, 0, 45, 45)
+        button.SlotArt = stub()
+        function button.SlotArt:SetAlpha(a) self.alpha = a end
+        function button:UpdateButtonArt() self.SlotArt:SetAlpha(1) end
+        Placed("MultiBarBottomLeftButton" .. i, row2, 600 + (i - 1) * 50, 50, 45, 45)
+        first = first or button
+    end
+    HudBars.status = {}
+    HudBars:Apply()
+    assert(HudBars.status.applied and HudBars.status.buttons == 24, "24 buttons styled")
+    assert(art == 0, "the main bar's border hidden")
+    assert(first.SlotArt.alpha == 0, "the game's slot art hidden")
+    first:UpdateButtonArt()
+    assert(first.SlotArt.alpha == 0 and hooked >= 1, "hidden again when the game redraws it")
+    local slot = first.textures[1]
+    assert(slot and slot.path:find("Hud\\Slot", 1, true), "our glass slot")
+    local panel = HudBars.Panel()
+    assert(panel and panel:IsShown(), "the panel behind the rows")
+
+    -- The minimap.
+    local cluster = Placed("MinimapCluster", UIParent, 1700, 860, 220, 220)
+    local map = Placed("Minimap", cluster, 1710, 870, 200, 200)
+    function map:GetFrameLevel() return 2 end
+    function map:GetScript() return nil end
+    local zoomed
+    function map:SetZoom(z) zoomed = z end
+    function map:GetZoom() return 0 end
+    function map:GetZoomLevels() return 5 end
+    function map:SetScript(name, fn) self[name] = fn end
+    cluster.Tracking = Placed("MinimapTrackingStandIn", cluster, 1700, 1060, 30, 30)
+    Placed("GameTimeFrame", cluster, 1880, 1060, 30, 30)
+    HudMap.status = { found = {}, missing = {} }
+    HudMap:Apply()
+    assert(HudMap.status.applied, "minimap style on")
+    local point, relative, _, px = cluster.Tracking:GetPoint(1)
+    assert(point == "CENTER" and relative == map and px < 0, "tracking moved on the left arc")
+    assert(cluster.Tracking.textures[1].path:find("Coin", 1, true), "on a coin")
+    map.OnMouseWheel(map, 1)
+    assert(zoomed == 1, "the wheel zooms")
+    local lines = {}
+    HudMap:Check(
+        function(status, fmt, ...) lines[#lines + 1] = status .. " " .. string.format(fmt, ...) end,
+        "ok",
+        "look"
+    )
+    HudBars:Check(
+        function(status, fmt, ...) lines[#lines + 1] = status .. " " .. string.format(fmt, ...) end,
+        "ok",
+        "look"
+    )
+    local text = table.concat(lines, "\n")
+    assert(text:find("Minimap style: on", 1, true) and text:find("24 buttons", 1, true), text)
+
+    for _, name in ipairs({ "MainActionBar", "MultiBarBottomLeft", "MinimapCluster", "Minimap", "GameTimeFrame" }) do
+        _G[name] = nil
+    end
+    for i = 1, 12 do
+        _G["ActionButton" .. i], _G["MultiBarBottomLeftButton" .. i] = nil, nil
+    end
+    UIParent, hooksecurefunc, EditModeManagerFrame = saved.UIParent, saved.hook, nil
+end
+print("hud style ok")
+
 -- XP buffs: after a fight out of an inn, a reminder for each one missing (Well Fed; the Cozy
 -- Sleeping Bag when in the bags, ready and below 3 stacks; the Camp Tent for leatherworkers
 -- without rested XP nor Boosted Rest), each at most every few minutes; none in an inn, off,

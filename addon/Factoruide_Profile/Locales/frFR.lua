@@ -355,4 +355,11 @@ FG.Locales.frFR = {
     ["%s: %d steps left"] = "%s : %d étapes restantes",
     ["Skip the dungeon"] = "Passer le donjon",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "Marque comme faites les étapes du donjon qui ne le sont pas : ses quêtes non finies sont laissées de côté.",
+    ["Experience"] = "Expérience",
+    ["%s / %s (%d%%)"] = "%s / %s (%d %%)",
+    ["Rested: %s (%d%% of the level)"] = "Repos : %s (%d %% du niveau)",
+    ["To the next level: %s"] = "Jusqu'au niveau suivant : %s",
+    ["Time"] = "Heure",
+    ["Left click: the game's clock and stopwatch"] = "Clic gauche : l'horloge et le chronomètre du jeu",
+    ["Right click: the calendar"] = "Clic droit : le calendrier",
 }

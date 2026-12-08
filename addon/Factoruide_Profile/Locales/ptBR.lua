@@ -257,4 +257,11 @@ FG.Locales.ptBR = {
     ["%s: %d steps left"] = "%s: faltam %d etapas",
     ["Skip the dungeon"] = "Pular a masmorra",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "Marca como feitas as etapas não feitas da masmorra: suas missões não terminadas ficam de lado.",
+    ["Experience"] = "Experiência",
+    ["%s / %s (%d%%)"] = "%s / %s (%d%%)",
+    ["Rested: %s (%d%% of the level)"] = "Descansado: %s (%d%% do nível)",
+    ["To the next level: %s"] = "Até o próximo nível: %s",
+    ["Time"] = "Hora",
+    ["Left click: the game's clock and stopwatch"] = "Clique esquerdo: o relógio e o cronômetro do jogo",
+    ["Right click: the calendar"] = "Clique direito: o calendário",
 }

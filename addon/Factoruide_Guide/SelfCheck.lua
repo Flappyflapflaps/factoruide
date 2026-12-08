@@ -142,6 +142,11 @@ function SelfCheck:Lines()
         Add(LOOK, "Quest log not readable: the guide cannot follow quests")
     end
 
+    -- The action bar and minimap style (HudBars.lua, HudMap.lua).
+    for _, part in ipairs({ FG.HudBars, FG.HudMap }) do
+        if part and part.Check then part:Check(Add, OK, LOOK) end
+    end
+
     -- The add-ons around.
     for _, a in ipairs(self.ADDONS) do
         Add(OK, "%s (%s): %s", a[1], T(a[2]), Loaded(a[1]) and T("loaded") or T("not loaded"))

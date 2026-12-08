@@ -58,6 +58,8 @@ XpBuffs.lua
 Legacy.lua
 XpLedger.lua
 Replan.lua
+HudBars.lua
+HudMap.lua
 SelfCheck.lua
 Dungeon.lua
 Bank.lua
