@@ -257,4 +257,11 @@ FG.Locales.esES = {
     ["%s: %d steps left"] = "%s: quedan %d pasos",
     ["Skip the dungeon"] = "Saltar la mazmorra",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "Marca como hechos los pasos no hechos de la mazmorra: sus misiones sin terminar se dejan de lado.",
+    ["Experience"] = "Experiencia",
+    ["%s / %s (%d%%)"] = "%s / %s (%d %%)",
+    ["Rested: %s (%d%% of the level)"] = "Descanso: %s (%d %% del nivel)",
+    ["To the next level: %s"] = "Hasta el siguiente nivel: %s",
+    ["Time"] = "Hora",
+    ["Left click: the game's clock and stopwatch"] = "Clic izquierdo: el reloj y el cronómetro del juego",
+    ["Right click: the calendar"] = "Clic derecho: el calendario",
 }

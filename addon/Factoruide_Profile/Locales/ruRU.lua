@@ -257,4 +257,11 @@ FG.Locales.ruRU = {
     ["%s: %d steps left"] = "%s: осталось шагов: %d",
     ["Skip the dungeon"] = "Пропустить подземелье",
     ["Mark the dungeon's steps not done as done: its quests not finished are left aside."] = "Отмечает невыполненные шаги подземелья как выполненные: его незаконченные задания откладываются.",
+    ["Experience"] = "Опыт",
+    ["%s / %s (%d%%)"] = "%s / %s (%d%%)",
+    ["Rested: %s (%d%% of the level)"] = "Отдых: %s (%d%% уровня)",
+    ["To the next level: %s"] = "До следующего уровня: %s",
+    ["Time"] = "Время",
+    ["Left click: the game's clock and stopwatch"] = "Левый щелчок: часы и секундомер игры",
+    ["Right click: the calendar"] = "Правый щелчок: календарь",
 }
