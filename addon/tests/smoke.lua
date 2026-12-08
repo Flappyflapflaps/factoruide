@@ -2758,6 +2758,11 @@ do
         end
         hooked = hooked + 1
     end
+    -- On a client without Edit Mode (Classic Era, TBC) the style stands aside.
+    HudBars.status = {}
+    HudBars:Apply()
+    assert(HudBars.status.owner and not HudBars.status.applied, "not on the classic interface")
+    EditModeManagerFrame = {}
     UIParent = Placed("UIParent", nil, 0, 0, 1920, 1080)
     local main = Placed("MainActionBar", UIParent, 600, 0, 600, 45)
     main.BorderArt = stub()
@@ -2825,7 +2830,7 @@ do
     for i = 1, 12 do
         _G["ActionButton" .. i], _G["MultiBarBottomLeftButton" .. i] = nil, nil
     end
-    UIParent, hooksecurefunc = saved.UIParent, saved.hook
+    UIParent, hooksecurefunc, EditModeManagerFrame = saved.UIParent, saved.hook, nil
 end
 print("hud style ok")
 

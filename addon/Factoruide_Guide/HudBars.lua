@@ -67,6 +67,13 @@ function Hud.Big(n)
     return (out:gsub("^,", ""))
 end
 
+--- On a client with the classic interface (no Edit Mode: Classic Era, TBC): what stops the style,
+--- nil on WoW Forever and other clients with the current interface. Only drawn and tested there.
+function Hud.Classic()
+    if _G.EditModeManagerFrame then return nil end
+    return T("the classic interface (made for WoW Forever's)")
+end
+
 -- Who draws the bars ------------------------------------------------------------------------------
 
 --- The add-on that draws the action bars itself (then the style is not applied), nil for none.
@@ -162,14 +169,21 @@ local function Restyle(b)
     end
     local cooldown = Hud.Region(b.cooldown)
     if cooldown and cooldown.SetSwipeTexture then pcall(cooldown.SetSwipeTexture, cooldown, MEDIA .. "MaskSquare") end
-    if b.SetHighlightTexture then b:SetHighlightTexture(MEDIA .. "Highlight", "ADD") end
-    if b.SetPushedTexture then b:SetPushedTexture(MEDIA .. "Pushed") end
-    local checked = b.GetCheckedTexture and Hud.Region(b:GetCheckedTexture())
-    if checked and checked.SetTexture then
-        checked:SetTexture(MEDIA .. "Highlight")
-        checked:SetBlendMode("ADD")
-        checked:SetVertexColor(1, 0.85, 0.5)
+    -- The button's own highlight, pressed and checked textures get ours (their regions only: the
+    -- game sets its art on them again, and setting a secure button's textures waits for no fight).
+    local function Own(getter, setter, path, blend)
+        local region = b[getter] and Hud.Region(b[getter](b))
+        if region and region.SetTexture then
+            region:SetTexture(path)
+            if blend and region.SetBlendMode then region:SetBlendMode(blend) end
+            return region
+        end
+        if b[setter] and not (InCombatLockdown and InCombatLockdown()) then b[setter](b, path) end
     end
+    Own("GetHighlightTexture", "SetHighlightTexture", MEDIA .. "Highlight", "ADD")
+    Own("GetPushedTexture", "SetPushedTexture", MEDIA .. "Pushed")
+    local checked = Own("GetCheckedTexture", "SetCheckedTexture", MEDIA .. "Highlight", "ADD")
+    if checked and checked.SetVertexColor then checked:SetVertexColor(1, 0.85, 0.5) end
 end
 
 --- Style one button (once; its art again each time the game redraws it).
@@ -404,7 +418,7 @@ function HudBars:Apply()
         self.status.off = true
         return
     end
-    local owner = self.Owner()
+    local owner = self.Owner() or Hud.Classic()
     if owner then
         self.status.owner = owner
         return

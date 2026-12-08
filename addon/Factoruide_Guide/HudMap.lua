@@ -366,7 +366,7 @@ function HudMap:Apply()
         self.status.off = true
         return
     end
-    local owner = self.Owner()
+    local owner = self.Owner() or Hud.Classic()
     if owner then
         self.status.owner = owner
         return
