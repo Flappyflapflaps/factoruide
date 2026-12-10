@@ -2834,6 +2834,140 @@ do
 end
 print("hud style ok")
 
+-- Clean chat: the chat's tabs, buttons and background fade out, back under the mouse, while typing,
+-- in Edit Mode; the alphas the game sets are kept and scaled; a flashing tab stays.
+do
+    local HudChat = FG.HudChat
+    assert(HudChat.Owner() == nil, "nobody else draws the chat here")
+    assert(HudChat.Step(0, 1, HudChat.FADE_IN) == 1 and HudChat.Step(1, 0, 0) == 1, "fade steps")
+    assert(math.abs(HudChat.Step(1, 0, HudChat.FADE_OUT / 2) - 0.5) < 1e-9, "half way out")
+    local saved = { hook = hooksecurefunc, frames = CHAT_FRAMES }
+    hooksecurefunc = function(target, method, fn)
+        local original = target[method]
+        target[method] = function(...)
+            original(...)
+            fn(...)
+        end
+    end
+    -- On a client without Edit Mode (Classic Era, TBC) it stands aside.
+    HudChat.status = {}
+    HudChat:Apply()
+    assert(HudChat.status.owner and not HudChat.status.applied, "not on the classic interface")
+
+    local editing = false
+    EditModeManagerFrame = { IsEditModeActive = function() return editing end }
+    local mouse = {}
+    local function Part(name, kind)
+        local f = CreateFrame("Frame", name)
+        _G[name] = f
+        function f:IsMouseOver() return mouse[self] == true end
+        function f:GetObjectType() return kind or "Frame" end
+        return f
+    end
+    CHAT_FRAMES = { "ChatFrame1" }
+    local chat = Part("ChatFrame1")
+    chat.hasBeenFaded, chat.ScrollBar, chat.ScrollToBottomButton, chat.ResizeButton = false, false, false, false
+    local background = Part("ChatFrame1Background", "Texture")
+    background:SetAlpha(0.25)
+    local tab = Part("ChatFrame1Tab")
+    tab.alerting = false
+    tab:SetAlpha(0.4)
+    chat.buttonFrame = Part("ChatFrame1ButtonFrame")
+    local quickJoin = Part("QuickJoinToastButton")
+    Part("ChatFrameChannelButton")
+    Part("ChatFrameMenuButton")
+    local box = Part("ChatFrame1EditBox")
+    box:Hide()
+    function box:HasFocus() return false end
+
+    HudChat.status = {}
+    HudChat:Apply()
+    assert(HudChat.status.applied, "clean chat on")
+    local function Run(seconds)
+        for _ = 1, math.floor(seconds / 0.05 + 0.5) do
+            HudChat.Tick(0.05)
+        end
+    end
+    Run(1)
+    assert(HudChat.Fade() == 0, "faded out")
+    assert(background:GetAlpha() == 0 and tab:GetAlpha() == 0 and quickJoin:GetAlpha() == 0, "only the text shows")
+    -- The game fades the tab in itself: kept for later, still hidden.
+    tab:SetAlpha(1)
+    assert(tab:GetAlpha() == 0, "the game's alpha scaled by the fade")
+
+    mouse[chat] = true
+    Run(0.3)
+    assert(HudChat.Fade() == 1, "shown under the mouse")
+    assert(background:GetAlpha() == 0.25 and tab:GetAlpha() == 1, "the game's own alphas back")
+    mouse[chat] = nil
+    Run(0.3)
+    assert(HudChat.Fade() == 1, "a moment after the mouse leaves")
+    Run(1.5)
+    assert(HudChat.Fade() == 0, "then gone")
+
+    -- A hidden button under the mouse shows them all.
+    mouse[quickJoin] = true
+    Run(0.3)
+    assert(HudChat.Fade() == 1 and quickJoin:GetAlpha() == 1, "the friends button under the mouse")
+    mouse[quickJoin] = nil
+    Run(2)
+
+    -- Typing, Edit Mode.
+    ACTIVE_CHAT_EDIT_BOX = box
+    box:Show()
+    Run(0.3)
+    assert(HudChat.Fade() == 1, "shown while typing")
+    ACTIVE_CHAT_EDIT_BOX = nil
+    box:Hide()
+    Run(2)
+    assert(HudChat.Fade() == 0, "hidden after sending")
+    editing = true
+    Run(0.3)
+    assert(HudChat.Fade() == 1, "shown in Edit Mode")
+    editing = false
+    Run(2)
+
+    -- A tab flashing for a whisper stays visible.
+    tab.alerting = true
+    tab:SetAlpha(1)
+    assert(tab:GetAlpha() == 1 and background:GetAlpha() == 0, "the flashing tab shows")
+    tab.alerting = false
+    tab:SetAlpha(0.2)
+    assert(tab:GetAlpha() == 0, "hidden again once read")
+
+    -- Turned off: the game's look at once; on again: faded.
+    FG:Save("hudChat", false)
+    assert(HudChat.Fade() == 1 and background:GetAlpha() == 0.25, "off: the game's chat")
+    FG:Save("hudChat", nil)
+    Run(2)
+    assert(HudChat.Fade() == 0, "on again")
+
+    local lines = {}
+    HudChat:Check(
+        function(status, fmt, ...) lines[#lines + 1] = status .. " " .. string.format(fmt, ...) end,
+        "ok",
+        "look"
+    )
+    local text = table.concat(lines, "\n")
+    assert(text:find("Clean chat: on, 1 chat windows, 3 buttons", 1, true) and not text:find("look", 1, true), text)
+
+    HudChat.SetFade(1)
+    for _, name in ipairs({
+        "ChatFrame1",
+        "ChatFrame1Background",
+        "ChatFrame1Tab",
+        "ChatFrame1ButtonFrame",
+        "QuickJoinToastButton",
+        "ChatFrameChannelButton",
+        "ChatFrameMenuButton",
+        "ChatFrame1EditBox",
+    }) do
+        _G[name] = nil
+    end
+    hooksecurefunc, CHAT_FRAMES, EditModeManagerFrame = saved.hook, saved.frames, nil
+end
+print("clean chat ok")
+
 -- XP buffs: after a fight out of an inn, a reminder for each one missing (Well Fed; the Cozy
 -- Sleeping Bag when in the bags, ready and below 3 stacks; the Camp Tent for leatherworkers
 -- without rested XP nor Boosted Rest), each at most every few minutes; none in an inn, off,

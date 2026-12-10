@@ -60,6 +60,7 @@ XpLedger.lua
 Replan.lua
 HudBars.lua
 HudMap.lua
+HudChat.lua
 SelfCheck.lua
 Dungeon.lua
 Bank.lua
