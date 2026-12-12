@@ -1,11 +1,13 @@
 ## Interface: 16001, 16002
 ## Title: OneKey Rotations
-## Notes: One key, one spell per press. Ready-made levelling rotations you can put on any action bar (Dominos too).
+## Notes: One key, one spell per press. Drag spells into squares to build a rotation, then put it on any action bar (Dominos too).
 ## Author: Flappyflapflaps
-## Version: 0.1.0
+## Version: 0.2.0
 ## SavedVariables: OneKeyDB
 ## IconTexture: Interface\Icons\Spell_Shadow_ShadowWordPain
 
 Defaults.lua
 Core.lua
+Advisor.lua
+Kit.lua
 Editor.lua
