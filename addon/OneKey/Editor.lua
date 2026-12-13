@@ -17,6 +17,9 @@ local frame, selected, drag
 local ui = { rows = {} }
 OK.EditorUI = ui
 
+--- The rotation open in the window, or nil.
+function OK.Selected() return selected end
+
 local MOD_LABEL = { alt = "ALT", ctrl = "CTRL", shift = "SHIFT", none = "OFF" }
 local NOTE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local UNKNOWN_ICON = 134400 -- the game's question mark
@@ -602,7 +605,11 @@ local function BuildContent()
         end
         PickupMacro(name)
         OK.RefreshEditor()
-        Say("Now click any action bar slot (Dominos too). Bind its key as usual (Dominos: /kb).", "good")
+        Say(
+            "Now click any action bar slot (Dominos too). Bind that slot's key as usual (Dominos: /kb): "
+                .. "the key then presses this rotation.",
+            "good"
+        )
     end)
     ui.place:SetPoint("TOPLEFT", frame, "TOPLEFT", CX, y)
     ui.status = K.Para(frame, CW - 184, 30, 11.5)
@@ -696,8 +703,10 @@ local function RefreshChecks(plan)
     for i, a in ipairs(advice) do
         a.at = i
     end
+    -- Mistakes first, then how the rotation is reached (advice.first), then the rest.
+    local function rank(a) return a.first and 1.5 or TONE_ORDER[a.tone] end
     table.sort(advice, function(a, b)
-        if TONE_ORDER[a.tone] ~= TONE_ORDER[b.tone] then return TONE_ORDER[a.tone] < TONE_ORDER[b.tone] end
+        if rank(a) ~= rank(b) then return rank(a) < rank(b) end
         return a.at < b.at
     end)
     ui.advice = advice

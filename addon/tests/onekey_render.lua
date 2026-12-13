@@ -2,7 +2,7 @@
 -- to look at the layout outside the game. Icons are coloured squares with initials: the game's
 -- icon art is not available here.
 -- Run from the repository root: luajit addon/tests/onekey_render.lua out.html [state]
--- (states: cooldowns, checks, cycle, stuck, macro)
+-- (states: cooldowns, checks, cycle, stuck, wired, macro)
 package.path = "addon/tests/?.lua;" .. package.path
 local game = require("onekey_stub")
 local outPath, state = arg[1] or "onekey.html", arg[2] or "cooldowns"
@@ -50,7 +50,7 @@ elseif state == "checks" then
     OK.AddTile(rot, "loop", "Holy Fire")
     OK.Apply()
     pick("My burst")
-elseif state == "cycle" or state == "stuck" then
+elseif state == "cycle" or state == "stuck" or state == "wired" then
     -- Four of the player's own mouseover macros: cycling in order, or stuck in Best available.
     for _, m in ipairs({
         { "pain mouse", "Shadow Word: Pain" },
@@ -67,6 +67,22 @@ elseif state == "cycle" or state == "stuck" then
     end
     OK.Apply()
     OK.EnsureMacro(rot)
+    if state == "wired" then
+        -- On a Dominos bar button bound to two keys, after a short fight.
+        _G.Dominos = {}
+        game.barButton("MultiBar5Button3", 135, "MULTIACTIONBAR5BUTTON3")
+        game.bindings.MULTIACTIONBAR5BUTTON3 = { "1", "BUTTON5" }
+        game.slots[135] = rot.macro
+        function GetBindingText(key) return key == "BUTTON5" and "Mouse Button 5" or key end
+        OK.Wire()
+        game.combat = true
+        game.setTarget("enemy")
+        for _ = 1, 12 do
+            game.pressKey("BUTTON5")
+            game.now = game.now + 0.8
+        end
+        game.combat = false
+    end
     pick("Macro shadow")
 elseif state == "macro" then
     pick("Shadow levelling")

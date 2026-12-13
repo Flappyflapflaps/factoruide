@@ -28,6 +28,13 @@ local game = {
     sequences = {},
     spells = {}, -- lower name -> { cd =, cast =, channel =, aim = "harm" | "self" | "none" }
     apiAim = true, -- C_Spell.IsSpellHarmful / IsSpellHelpful answer
+    -- WoW Forever (and the current game): a "/click" in macro text does not press a button that
+    -- casts. false = an older game, where it does.
+    forever = true,
+    refused = 0, -- "/click" lines the game refused
+    slots = {}, -- action slot -> macro name
+    bindings = {}, -- binding command -> { key ... }
+    overrides = {}, -- key -> { owner =, target =, priority = }
 }
 
 function game.learn(...)
@@ -165,6 +172,12 @@ function Region:SetAttribute(k, v)
 end
 function Region:GetAttribute(k) return self._attr[k] end
 function Region:SetFrameRef(k, other) self._refs[k] = other end
+-- A secure header runs a snippet (out of combat only, from ordinary code).
+function Region:Execute(body)
+    assert(opt(self, "_protected"), "Execute on a frame that is not a secure handler")
+    assert(not game.combat, "Execute in combat from insecure code")
+    game.runSnippet(body, self, {})
+end
 function Region:GetFrameRef(k) return self._refs[k] end
 function Region:RegisterEvent(e)
     game.events = game.events or {}
@@ -249,7 +262,9 @@ function CreateFrame(kind, name, parent, template)
     local f = new(kind, parent)
     rawset(f, "_name", name)
     rawset(f, "_template", template)
-    if template and template:find("Secure") then rawset(f, "_protected", true) end
+    if template and (template:find("Secure") or template == "ActionBarButtonTemplate") then
+        rawset(f, "_protected", true)
+    end
     if name then _G[name] = f end
     if parent then table.insert(parent._children, f) end
     table.insert(frames, f)
@@ -283,6 +298,31 @@ end
 function print() end
 function UnitClass() return "Priest", "PRIEST" end
 function InCombatLockdown() return game.combat end
+function GetTime() return game.now end
+
+-- Action bars and key bindings: what sits in a slot, the keys of a binding command, and the
+-- override bindings an addon lays over them (never in combat).
+function GetActionInfo(slot)
+    local name = game.slots[slot]
+    if name then return "macro", GetMacroIndexByName(name) end
+end
+function GetActionText(slot) return game.slots[slot] end
+function GetBindingKey(command) return unpack(game.bindings[command] or {}) end
+function SetOverrideBindingClick(owner, priority, key, target, mouseButton)
+    assert(not game.combat, "SetOverrideBindingClick in combat")
+    assert(type(owner) == "table" and type(priority) == "boolean" and type(key) == "string")
+    assert(type(target) == "string" and _G[target], "override binding to a missing button: " .. tostring(target))
+    assert(mouseButton == nil or mouseButton == "LeftButton")
+    game.overrides[key] = { owner = owner, target = target, priority = priority }
+    game.bindingCalls = (game.bindingCalls or 0) + 1
+end
+function ClearOverrideBindings(owner)
+    assert(not game.combat, "ClearOverrideBindings in combat")
+    for key, o in pairs(game.overrides) do
+        if o.owner == owner then game.overrides[key] = nil end
+    end
+    game.bindingCalls = (game.bindingCalls or 0) + 1
+end
 function GetCursorPosition() return 400, 300 end
 C_Timer = {
     After = function(_, fn) table.insert(game.timers, fn) end,
@@ -535,6 +575,7 @@ local function tryCast(name, unit)
     end
     local on = (s.aim ~= "harm") and "me" or (unit == "mouseover") and "mouseover" or game.targetId
     table.insert(game.log, { t = game.now, spell = name, on = on })
+    game.fire("UNIT_SPELLCAST_SENT", "player")
     game.gcdUntil = game.now + 1.5
     if s.cd then game.ready[low] = game.now + s.cd end
     if s.cast then game.castUntil = game.now + s.cast end
@@ -638,7 +679,10 @@ function game.click(name)
     local go = true
     if wraps[b] then go = game.runSnippet(wraps[b], b, { button = "LeftButton", down = false }) ~= false end
     if go then
+        -- The up click is the only one sent here: the button must act on it, whatever the game's
+        -- "cast on key down" setting.
         assert(b._attr.type == "macro" and b._attr.useOnKeyDown == false)
+        assert(#b._clicks == 1 and b._clicks[1] == "AnyUp", "one press must count once")
         if b._attr.macro then
             local i = GetMacroIndexByName(b._attr.macro)
             if i > 0 then runText(game.macros[i].body) end
@@ -658,7 +702,7 @@ function runText(text)
             -- a comment line
         elseif cmd == "/cast" or cmd == "/use" then
             local spell, unit = optionParse(rest)
-            if spell and spell ~= "" then tryCast(spell, unit) end
+            if spell and spell ~= "" then tryCast((spell:gsub("%s*%(Rank %d+%)$", "")), unit) end
         elseif cmd == "/castsequence" then
             local seq, unit = optionParse(rest)
             if seq and seq ~= "" then castSequence(seq, unit) end
@@ -669,7 +713,11 @@ function runText(text)
         elseif cmd == "/startattack" then
             if optionParse(rest) then game.attacking = true end
         elseif cmd == "/click" then
-            game.click(rest)
+            if game.forever then
+                game.refused = game.refused + 1
+            else
+                game.click(rest)
+            end
         else
             error("macro command not simulated: " .. line)
         end
@@ -677,11 +725,51 @@ function runText(text)
 end
 game.runText = runText
 
--- A key press on the bar: the rotation's macro ("/click OneKeyButtonN").
+-- A press that reaches the rotation's button itself (a key pointed at it).
 function game.press(b) game.click(b._name) end
 
+-- An action bar button as Dominos makes them: its slot and its binding command in attributes.
+function game.barButton(name, slot, command)
+    local b = CreateFrame("CheckButton", name, UIParent, "ActionBarButtonTemplate")
+    b:SetAttribute("type", "action")
+    b:SetAttribute("action", slot)
+    b:SetAttribute("commandName", command)
+    function b.SetShowGridInsecure() end
+    return b
+end
+-- What a bar button does when it is pressed: press the button it was told to (type "click"),
+-- else run the macro in its slot.
+function game.clickBar(name)
+    local b = _G[name]
+    if b._attr.type == "click" then
+        game.click(b._attr.clickbutton._name)
+    else
+        assert(b._attr.type == "action")
+        local macro = game.slots[b._attr.action]
+        if macro then runText(game.macros[GetMacroIndexByName(macro)].body) end
+    end
+end
+-- A key press: an override binding first, else the bar button whose command holds the key
+-- (pressed through its slot's action, as Dominos' key handling does).
+function game.pressKey(key)
+    local o = game.overrides[key]
+    if o then return game.click(o.target) end
+    for command, keys in pairs(game.bindings) do
+        for _, k in ipairs(keys) do
+            if k == key then
+                for _, f in ipairs(frames) do
+                    if f._attr.commandName == command then
+                        local macro = game.slots[f._attr.action]
+                        if macro then runText(game.macros[GetMacroIndexByName(macro)].body) end
+                    end
+                end
+            end
+        end
+    end
+end
+
 function game.fire(event, ...)
-    for _, f in ipairs(game.events[event] or {}) do
+    for _, f in ipairs(game.events and game.events[event] or {}) do
         f._scripts.OnEvent(f, event, ...)
     end
 end

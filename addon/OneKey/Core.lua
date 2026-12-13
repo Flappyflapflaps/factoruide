@@ -1,6 +1,12 @@
--- OneKey: each rotation is a hidden secure button. A normal macro "/click" on that button goes on
--- any action bar (Dominos, Blizzard's) so the bar's own keybind presses it. Every press casts ONE
--- spell (the game's rule).
+-- OneKey: each rotation is a hidden secure button, and every press of it casts ONE spell (the
+-- game's rule).
+--
+-- How a key reaches that button. A rotation has a macro to drag onto any action bar (Dominos,
+-- Blizzard's). That macro is only the picture: WoW Forever, like the current game, no longer lets
+-- a macro press a button that casts ("/click"), so the keys bound to the bar button showing the
+-- macro are pointed straight at the rotation's button, and the bar button itself presses it when
+-- clicked with the mouse (see "Reaching the button" below). The macro's own "/click" line stays
+-- for games that still allow it.
 --
 -- What the game lets a button check while you fight: whether you are channelling (so Mind Flay is
 -- never cut short), whether your target is a live enemy, and whether a modifier key is held. It
@@ -13,15 +19,18 @@
 --   * "In order" is one "/castsequence" (it also moves on only when a spell really went off).
 --     With a macro tile in the row the game cannot tell whether it cast, so each press then moves
 --     to the next tile.
+-- One of the player's own macros in a tile is written into the press as its lines (or, when that
+-- does not fit, run by its name): never through a second button.
 -- The picture on the bar: ordinary code (not the secure button) works out which spell the next
 -- press will try and tells the game to show it on the rotation's macro (SetMacroSpell), also
 -- during a fight.
--- One press's text stays within 255 letters (the game's macro limit): longer lists carry on in
--- helper buttons, pressed with "/click" from the text.
+-- One press's text stays within 255 letters (the game's macro limit). A longer list first packs
+-- its once-per-target spells into one list; only what still does not fit carries on in helper
+-- buttons pressed with "/click", which WoW Forever may refuse (the checks then say so).
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.2.1"
+OK.VERSION = "0.3.0"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -544,24 +553,41 @@ local function Join(...)
     local out = {}
     for i = 1, select("#", ...) do
         for _, l in ipairs((select(i, ...))) do
-            out[#out + 1] = l
+            if l ~= "" then out[#out + 1] = l end
         end
     end
     return table.concat(out, "\n")
 end
 
+-- The lines of a macro (or of typed lines) as they go inside a press: no "#showtooltip" line and
+-- no empty line.
+local function BodyLines(text)
+    local out = {}
+    for l in (text or ""):gmatch("[^\r\n]+") do
+        l = l:match("^%s*(.-)%s*$")
+        if l ~= "" and l:sub(1, 1) ~= "#" then out[#out + 1] = l end
+    end
+    return table.concat(out, "\n")
+end
+OK.BodyLines = BodyLines
+
 --- What each press of a rotation does, from what the character knows now. Returns
----   steps   = { macro text ... }  the main button's text per press (one, unless engine = "steps")
+---   steps   = { macro text ... }  the button's text per press (one, unless engine = "steps")
+---   names   = { [press] = macro name }  presses that run one of the player's macros by its name
+---             instead of a text (too long to write out, or the player chose it)
 ---   loop    = index where repeating starts (always 1)
 ---   engine  = "empty", "single", "best", "sequence" (the game's own in-order list) or "steps"
----   helpers = { { text = } or { macro = } ... }  helper buttons, by number
+---   helpers = { { text = } ... }  helper buttons, by number: only for a text that does not fit
+---             one press (chained = true then; WoW Forever may refuse the "/click" to them)
 ---   once, main = the usable tiles of each row;  skipped = { { tile =, why = } ... }
+---   onceGroups = { { key =, tiles = } ... }  the once-per-target "/castsequence" lists, with the
+---             name the game keeps each under (one tile each, unless packed = true)
 ---   filler  = the spell cast when the one in turn is not ready (in order only), or nil
 ---   modText = text of the held-key press, or nil;  icon = spell shown on the bar before any
----   press;  onceKeys, seqKey = the names the game keeps the "/castsequence" lists under;
+---   press;  seqKey = the name the game keeps the in-order "/castsequence" list under;
 ---   free = true when a tile aims by itself (a macro), so a mouseover enemy counts as a target
 function OK.Build(rot)
-    local plan = { steps = {}, loop = 1, helpers = {}, once = {}, main = {}, skipped = {} }
+    local plan = { steps = {}, names = {}, loop = 1, helpers = {}, once = {}, main = {}, skipped = {} }
     local function usable(list, into)
         for _, v in ipairs(list or {}) do
             local tile = Tile(v)
@@ -589,19 +615,15 @@ function OK.Build(rot)
         return AIM_COND[SpellAim(spell)]
     end
 
-    local helperOf = {} -- content -> helper name (the same content is one helper)
-    local function helper(entry)
-        local key = entry.macro and ("m:" .. entry.macro) or ("t:" .. entry.text)
-        if helperOf[key] then return helperOf[key] end
-        table.insert(plan.helpers, entry)
-        local name = HELPER_PREFIX .. rot.id .. "_" .. #plan.helpers
-        helperOf[key] = name
-        return name
-    end
+    -- A tile's lines inside a press: a spell is one "/cast"; a macro of the player's is its own
+    -- lines, written out (never a "/click" on a second button: the game may refuse that).
     local function line(tile)
         if tile.spell then return "/cast " .. cond(tile.spell) .. tile.spell end
-        if tile.macro then return "/click " .. helper({ macro = tile.macro }) end
-        return "/click " .. helper({ text = tile.text })
+        if tile.macro then
+            local _, body = OK.MacroInfo(tile.macro)
+            return BodyLines(body)
+        end
+        return BodyLines(tile.text)
     end
 
     local head = {}
@@ -609,44 +631,30 @@ function OK.Build(rot)
     table.insert(head, allHarm and "/stopmacro [channeling][noharm][dead]" or "/stopmacro [channeling]")
     if rot.autoAttack then table.insert(head, allHarm and "/startattack" or "/startattack [harm,nodead]") end
 
-    local onceLines = {}
-    plan.onceKeys = {}
-    for i, tile in ipairs(once) do
-        plan.onceKeys[i] = "reset=target " .. tile.spell .. ", null"
-        table.insert(onceLines, "/castsequence " .. cond(tile.spell) .. plan.onceKeys[i])
-    end
-
-    -- Lines that do not fit one press's text carry on in helper buttons, each ending with a
-    -- "/click" on the next.
-    local RESERVE = #"\n/click " + #HELPER_PREFIX + 12
-    local function chain(lines)
-        local chunks, cur, len = {}, {}, 0
-        for _, l in ipairs(lines) do
-            if #cur > 0 and len + 1 + #l > MACRO_LIMIT - RESERVE then
-                table.insert(chunks, cur)
-                cur, len = {}, 0
+    -- The once-per-target lines: one list per tile ("Spell, null"), so a spell that is not ready
+    -- lets the next one through. Packed: neighbours with the same kind of target share one list,
+    -- which is shorter but strictly in order.
+    local onceLines
+    local function writeOnce(packed)
+        onceLines, plan.onceGroups = {}, {}
+        for _, tile in ipairs(once) do
+            local c = cond(tile.spell)
+            local g = plan.onceGroups[#plan.onceGroups]
+            if not (packed and g and g.cond == c) then
+                g = { cond = c, tiles = {} }
+                table.insert(plan.onceGroups, g)
             end
-            table.insert(cur, l)
-            len = len + (#cur > 1 and 1 or 0) + #l
+            table.insert(g.tiles, tile)
         end
-        table.insert(chunks, cur)
-        local nextName
-        for i = #chunks, 1, -1 do
-            if nextName then table.insert(chunks[i], "/click " .. nextName) end
-            nextName = helper({ text = table.concat(chunks[i], "\n") })
+        for i, g in ipairs(plan.onceGroups) do
+            local names = {}
+            for _, tile in ipairs(g.tiles) do
+                names[#names + 1] = tile.spell
+            end
+            g.key = "reset=target " .. table.concat(names, ", ") .. ", null"
+            onceLines[i] = "/castsequence " .. g.cond .. g.key
         end
-        return nextName
-    end
-    local function assemble(mainLines)
-        local text = Join(head, onceLines, mainLines)
-        if #text <= MACRO_LIMIT then return text end
-        local onceRef = onceLines
-        if #onceLines > 0 then
-            onceRef = { "/click " .. chain(onceLines) }
-            text = Join(head, onceRef, mainLines)
-            if #text <= MACRO_LIMIT then return text end
-        end
-        return Join(head, onceRef, { "/click " .. chain(mainLines) })
+        plan.packed = (packed and #plan.onceGroups < #once) or nil
     end
 
     local allMainHarm = #main > 0
@@ -654,43 +662,113 @@ function OK.Build(rot)
         if not tile.spell or SpellAim(tile.spell) ~= "harm" then allMainHarm = false end
     end
     local last = main[#main]
+    local RESERVE = #"\n/click " + #HELPER_PREFIX + 12
 
-    if #once == 0 and #main == 0 then
-        plan.engine = "empty"
-    elseif rot.mode == "best" then
-        plan.engine = "best"
-        local lines = {}
-        for _, tile in ipairs(main) do
-            table.insert(lines, line(tile))
+    -- Writes the text of every press. Returns false when one does not fit the game's limit; with
+    -- `chains` such a text carries on in helper buttons, each ending with a "/click" on the next.
+    local function write(chains)
+        plan.steps, plan.names, plan.helpers, plan.chained, plan.filler, plan.seqKey = {}, {}, {}, nil, nil, nil
+        local fits = true
+        local helperOf = {} -- text -> helper name (the same text is one helper)
+        local function helper(text)
+            if helperOf[text] then return helperOf[text] end
+            table.insert(plan.helpers, { text = text })
+            local name = HELPER_PREFIX .. rot.id .. "_" .. #plan.helpers
+            helperOf[text] = name
+            return name
         end
-        plan.steps[1] = assemble(lines)
-    elseif #main <= 1 then
-        plan.engine = "single"
-        plan.steps[1] = assemble(last and { line(last) } or {})
-    else
-        local names = {}
-        for _, tile in ipairs(main) do
-            names[#names + 1] = tile.spell
+        local function chain(lines)
+            local chunks, cur, len = {}, {}, 0
+            for _, item in ipairs(lines) do
+                for l in item:gmatch("[^\n]+") do
+                    if #cur > 0 and len + 1 + #l > MACRO_LIMIT - RESERVE then
+                        table.insert(chunks, cur)
+                        cur, len = {}, 0
+                    end
+                    table.insert(cur, l)
+                    len = len + (#cur > 1 and 1 or 0) + #l
+                end
+            end
+            table.insert(chunks, cur)
+            local nextName
+            for i = #chunks, 1, -1 do
+                if nextName then table.insert(chunks[i], "/click " .. nextName) end
+                nextName = helper(table.concat(chunks[i], "\n"))
+            end
+            return nextName
         end
-        local seqKey = allMainHarm and ("reset=target/combat " .. table.concat(names, ", "))
-        local seq = seqKey and ("/castsequence " .. cond(last.spell) .. seqKey)
-        if seq and #seq <= MACRO_LIMIT - RESERVE then
-            -- The game's own list: it moves on only when the spell in turn really went off. When
-            -- that spell is not ready, the last one is cast instead on the same press.
-            plan.engine = "sequence"
-            plan.seqKey = seqKey
-            plan.filler = last.spell
-            plan.steps[1] = assemble({ seq, line(last) })
-        else
-            -- A macro (or a spell with another kind of target) in the row: one tile per press.
-            plan.engine = "steps"
-            plan.filler = last.spell
-            for i, tile in ipairs(main) do
-                local lines = { line(tile) }
-                if last.spell and tile ~= last and tile.spell ~= last.spell then table.insert(lines, line(last)) end
+        local function assemble(mainLines)
+            local text = Join(head, onceLines, mainLines)
+            if #text <= MACRO_LIMIT then return text end
+            fits = false
+            if not chains then return "" end
+            plan.chained = true
+            local onceRef = onceLines
+            if #onceLines > 0 then
+                onceRef = { "/click " .. chain(onceLines) }
+                text = Join(head, onceRef, mainLines)
+                if #text <= MACRO_LIMIT then return text end
+            end
+            return Join(head, onceRef, { "/click " .. chain(mainLines) })
+        end
+        -- A press that is one tile. One of the player's macros that is too long to write out
+        -- with the lines in front of it (or when the player chose so) is run by its name: the
+        -- button then runs that macro itself, as a bar would.
+        local function press(i, tile, lines)
+            if tile.macro and #once == 0 and (OK.db.byName or #Join(head, lines) > MACRO_LIMIT) then
+                plan.names[i], plan.steps[i] = tile.macro, ""
+            else
                 plan.steps[i] = assemble(lines)
             end
         end
+
+        if #once == 0 and #main == 0 then
+            plan.engine = "empty"
+        elseif rot.mode == "best" then
+            plan.engine = "best"
+            local lines = {}
+            for _, tile in ipairs(main) do
+                table.insert(lines, line(tile))
+            end
+            plan.steps[1] = assemble(lines)
+        elseif #main <= 1 then
+            plan.engine = "single"
+            if last then
+                press(1, last, { line(last) })
+            else
+                plan.steps[1] = assemble({})
+            end
+        else
+            local names = {}
+            for _, tile in ipairs(main) do
+                names[#names + 1] = tile.spell
+            end
+            local seqKey = allMainHarm and ("reset=target/combat " .. table.concat(names, ", "))
+            local seq = seqKey and ("/castsequence " .. cond(last.spell) .. seqKey)
+            if seq and #seq <= MACRO_LIMIT - RESERVE then
+                -- The game's own list: it moves on only when the spell in turn really went off. When
+                -- that spell is not ready, the last one is cast instead on the same press.
+                plan.engine = "sequence"
+                plan.seqKey = seqKey
+                plan.filler = last.spell
+                plan.steps[1] = assemble({ seq, line(last) })
+            else
+                -- A macro (or a spell with another kind of target) in the row: one tile per press.
+                plan.engine = "steps"
+                plan.filler = last.spell
+                for i, tile in ipairs(main) do
+                    local lines = { line(tile) }
+                    if last.spell and tile ~= last and tile.spell ~= last.spell then table.insert(lines, line(last)) end
+                    press(i, tile, lines)
+                end
+            end
+        end
+        return fits
+    end
+    writeOnce(false)
+    if not write(false) then
+        writeOnce(true)
+        if not write(false) then write(true) end
     end
 
     if rot.mod and rot.mod ~= "" and OK.db.modifier ~= "none" and OK.Knows(rot.mod) then
@@ -714,20 +792,23 @@ end
 -- Secure buttons
 -- ---------------------------------------------------------------------------------------------
 
--- Runs in the game's restricted environment before each click: pick this press's macro text.
+-- Runs in the game's restricted environment before each click: pick what this press runs.
 -- The held key gives its own text. With one tile per press ("steps"), move on to the next tile,
 -- except while channelling; no live enemy (targeted, or under the mouse when a macro aims by
--- itself) starts again from the first tile.
+-- itself) starts again from the first tile. A press is either a text ("macrotext") or one of the
+-- player's macros by name ("macro"); the game reads "macro" first, so the other is always cleared.
 OK.PRESS_SNIPPET = [=[
     if down then return false end
     local mod = self:GetAttribute("okmod")
     local modText = self:GetAttribute("okmodtext")
     if mod and modText and SecureCmdOptionParse("[mod:" .. mod .. "] 1") then
+        self:SetAttribute("macro", nil)
         self:SetAttribute("macrotext", modText)
         return
     end
     local n = self:GetAttribute("okcount") or 0
     if n < 1 then
+        self:SetAttribute("macro", nil)
         self:SetAttribute("macrotext", "")
         return
     end
@@ -735,8 +816,16 @@ OK.PRESS_SNIPPET = [=[
     local step = self:GetAttribute("step") or 1
     if not SecureCmdOptionParse(self:GetAttribute("okalive") or "[@target,harm,nodead] 1") then step = 1 end
     if step > n then step = loop end
-    self:SetAttribute("macrotext", self:GetAttribute("okm" .. step) or "")
-    if not SecureCmdOptionParse("[channeling] 1") then
+    local channeling = SecureCmdOptionParse("[channeling] 1")
+    local name = self:GetAttribute("okn" .. step)
+    if name and not channeling then
+        self:SetAttribute("macrotext", nil)
+        self:SetAttribute("macro", name)
+    else
+        self:SetAttribute("macro", nil)
+        self:SetAttribute("macrotext", not name and self:GetAttribute("okm" .. step) or "")
+    end
+    if not channeling then
         step = step + 1
         if step > n then step = loop end
     end
@@ -806,8 +895,10 @@ local function HiddenButton(name)
     b:SetSize(1, 1)
     b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -50, 50)
     b:EnableMouse(false)
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:SetAttribute("useOnKeyDown", false) -- act on the click "/click" sends, whatever the key-down setting
+    -- One edge only, the up one, whatever the game's "cast on key down" setting: a key pointed at
+    -- the button, a bar button pressing it and "/click" all send it, and a press counts once.
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("type", "macro")
     b:SetAttribute("macrotext", "")
     b:Show()
@@ -821,10 +912,15 @@ local function Button(rot)
     b = HiddenButton(OK.ButtonName(rot))
     b:SetAttribute("step", 1)
     SecureHandlerWrapScript(b, "OnClick", h, OK.PRESS_SNIPPET)
-    b:SetScript("PreClick", Hush)
+    local id = rot.id
+    b:SetScript("PreClick", function()
+        Hush()
+        OK.CountPress(id)
+    end)
     b:SetScript("PostClick", function()
         Unhush()
         OK.UpdateIcons()
+        if OK.RefreshEditor then OK.RefreshEditor() end -- (the window, when open, counts presses)
     end)
     refCount = refCount + 1
     h:SetFrameRef("ok" .. refCount, b)
@@ -841,7 +937,7 @@ local function ResetSteps()
 end
 OK.ResetSteps = ResetSteps
 
--- A helper runs one of the player's macros by name, or a piece of text.
+-- A helper holds the part of a text that did not fit one press.
 local function SetHelper(name, entry)
     local b = helpers[name]
     if not b then
@@ -849,13 +945,8 @@ local function SetHelper(name, entry)
         b = HiddenButton(name)
         helpers[name] = b
     end
-    if entry and entry.macro then
-        b:SetAttribute("macrotext", nil)
-        b:SetAttribute("macro", entry.macro)
-    else
-        b:SetAttribute("macro", nil)
-        b:SetAttribute("macrotext", entry and entry.text or "")
-    end
+    b:SetAttribute("macro", nil)
+    b:SetAttribute("macrotext", entry and entry.text or "")
 end
 
 local function ApplyButton(rot, plan)
@@ -863,6 +954,7 @@ local function ApplyButton(rot, plan)
     local old = b:GetAttribute("okcount") or 0
     for i = 1, math.max(old, #plan.steps) do
         b:SetAttribute("okm" .. i, plan.steps[i])
+        b:SetAttribute("okn" .. i, plan.names[i])
     end
     b:SetAttribute("okcount", #plan.steps)
     b:SetAttribute("okloop", plan.loop)
@@ -960,8 +1052,9 @@ function OK.NextSpell(rot)
     if not (plan and b) then return nil end
     local mod = b:GetAttribute("okmod")
     if mod and plan.modText and Holds("[mod:" .. mod .. "] 1") then return rot.mod end
-    for i, tile in ipairs(plan.once) do
-        if SequenceAt(plan.onceKeys[i]) == 1 then return tile.spell end
+    for _, group in ipairs(plan.onceGroups) do
+        local tile = group.tiles[SequenceAt(group.key)]
+        if tile then return tile.spell end
     end
     local main = plan.main
     if #main == 0 then return nil end
@@ -1008,6 +1101,216 @@ function OK.DeleteMacro(rot)
 end
 
 -- ---------------------------------------------------------------------------------------------
+-- Reaching the button
+--
+-- The rotation's macro on a bar cannot press the rotation's button itself on WoW Forever (the
+-- game refuses a "/click" from a macro to a button that casts). So, out of combat:
+--   * every key bound to a bar button that shows the macro is pointed straight at the rotation's
+--     button (a priority override binding, which also wins over Dominos' own key handling);
+--   * that bar button is told to press the rotation's button when clicked with the mouse
+--     (type "click"), and goes back to a plain action button when the macro leaves its slot;
+--   * a key typed with "/onekey key" goes straight to the rotation's button as well.
+-- The game's own bars and Dominos are looked at; this is how GSE reaches its sequences.
+-- ---------------------------------------------------------------------------------------------
+
+-- { button name before its number, the game's binding command before its number, how many }
+local BARS = {
+    { "ActionButton", "ACTIONBUTTON", 12 },
+    { "MultiBarBottomLeftButton", "MULTIACTIONBAR1BUTTON", 12 },
+    { "MultiBarBottomRightButton", "MULTIACTIONBAR2BUTTON", 12 },
+    { "MultiBarRightButton", "MULTIACTIONBAR3BUTTON", 12 },
+    { "MultiBarLeftButton", "MULTIACTIONBAR4BUTTON", 12 },
+    { "MultiBar5Button", "MULTIACTIONBAR5BUTTON", 12 },
+    { "MultiBar6Button", "MULTIACTIONBAR6BUTTON", 12 },
+    { "MultiBar7Button", "MULTIACTIONBAR7BUTTON", 12 },
+    { "DominosActionButton", nil, 180 },
+}
+local ARM = [[ local b = self:GetFrameRef("okarm") if b then b:SetAttribute("type", "click") end ]]
+local DISARM = [[ local b = self:GetFrameRef("okarm") if b then b:SetAttribute("type", "action") end ]]
+
+local keyOwner
+local wiring = {} -- by rotation id: { keys = { key ... }, bars = { bar button name ... } }
+local armed = {} -- bar button name -> true while it presses a rotation
+local wiredAs -- what the game was last told, as one piece of text
+local wirePending = false
+
+-- True when an action slot holds the macro of that name. The slot's text is the macro's name;
+-- a game without that answer gives the macro's number instead.
+local function SlotHolds(slot, macro)
+    if not GetActionInfo then return false end
+    local ok, kind, id, sub = pcall(GetActionInfo, slot)
+    if not ok or Plain(kind) ~= "macro" then return false end
+    local text = (C_ActionBar and C_ActionBar.GetActionText) or GetActionText
+    if text then
+        local ok2, name = pcall(text, slot)
+        if ok2 and Plain(name) == macro then return true end
+    end
+    id, sub = Plain(id), Plain(sub)
+    if type(id) == "number" and (sub == nil or sub == "" or sub == "MACRO") and GetMacroInfo then
+        local ok3, name = pcall(GetMacroInfo, id)
+        if ok3 and Plain(name) == macro then return true end
+    end
+    return false
+end
+
+-- Every action button of the game's bars or of Dominos: { name =, slot =, command = }.
+-- A Dominos button keeps its slot and its binding command in attributes; with Dominos loaded the
+-- game's own (hidden) buttons are left out.
+local function BarButtons()
+    local out = {}
+    local dominos = _G.Dominos ~= nil
+    for _, bar in ipairs(BARS) do
+        for i = 1, bar[3] do
+            local name = bar[1] .. i
+            local b = _G[name]
+            if type(b) == "table" and b.GetAttribute then
+                local own = b.SetShowGridInsecure ~= nil
+                if own or not dominos then
+                    local slot = own and b:GetAttribute("action") or b.action or b:GetAttribute("action")
+                    local command = own and b:GetAttribute("commandName") or (bar[2] and bar[2] .. i)
+                    slot = Plain(slot)
+                    if type(slot) == "number" and slot > 0 then
+                        out[#out + 1] = { name = name, slot = slot, command = Plain(command) }
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function Arm(name, target)
+    local b = _G[name]
+    armed[name] = nil
+    if not (b and b.SetAttribute) then return end
+    local h = Header()
+    if not h.Execute then return end
+    -- The real frame, set by ordinary code: a frame handed over inside the secure snippet is a
+    -- handle the game's click cannot use.
+    b:SetAttribute("clickbutton", target)
+    h:SetFrameRef("okarm", b)
+    h:Execute(target and ARM or DISARM)
+    armed[name] = target and true or nil
+end
+
+--- Points keys and bar buttons at the rotations (see above). Only speaks to the game when
+--- something changed. Returns false in combat (done when combat ends).
+function OK.Wire()
+    if not OK.db then return false end
+    if InCombatLockdown() then
+        wirePending = true
+        return false
+    end
+    wirePending = false
+    local bars = BarButtons()
+    local keys, arms = {}, {}
+    for _, rot in ipairs(OK.MyRotations()) do
+        local info = { keys = {}, bars = {} }
+        if buttons[rot.id] and plans[rot.id] then
+            local target = OK.ButtonName(rot)
+            local function addKey(key)
+                key = Plain(key)
+                if type(key) == "string" and key ~= "" and not keys[key] then
+                    keys[key] = target
+                    table.insert(info.keys, key)
+                end
+            end
+            if rot.macro then
+                for _, bar in ipairs(bars) do
+                    if SlotHolds(bar.slot, rot.macro) then
+                        table.insert(info.bars, bar.name)
+                        arms[bar.name] = rot.id
+                        if bar.command and GetBindingKey then
+                            for _, key in ipairs({ GetBindingKey(bar.command) }) do
+                                addKey(key)
+                            end
+                        end
+                    end
+                end
+            end
+            addKey(rot.key)
+        end
+        wiring[rot.id] = info
+    end
+
+    local parts = {}
+    for key, target in pairs(keys) do
+        parts[#parts + 1] = key .. ">" .. target
+    end
+    for name, id in pairs(arms) do
+        parts[#parts + 1] = name .. "=" .. id
+    end
+    table.sort(parts)
+    local now = table.concat(parts, "\n")
+    if now == wiredAs then return true end
+    wiredAs = now
+
+    if SetOverrideBindingClick and ClearOverrideBindings then
+        keyOwner = keyOwner or CreateFrame("Frame", "OneKeyKeys", UIParent)
+        ClearOverrideBindings(keyOwner)
+        for key, target in pairs(keys) do
+            pcall(SetOverrideBindingClick, keyOwner, true, key, target, "LeftButton")
+        end
+    end
+    for name in pairs(armed) do
+        if not arms[name] then Arm(name, nil) end
+    end
+    for name, id in pairs(arms) do
+        Arm(name, buttons[id])
+    end
+    return true
+end
+
+--- How a rotation is reached right now: { keys = { ... }, bars = { bar button names } }.
+function OK.Wiring(rot) return wiring[rot.id] or { keys = {}, bars = {} } end
+
+--- Gives a rotation a key of its own (or takes it away with nil), for a bar OneKey cannot see.
+function OK.SetKey(rot, key)
+    key = key and key:upper():gsub("%s+", "") or nil
+    if key == "" or key == "NONE" then key = nil end
+    rot.key = key
+    OK.Wire()
+    return key
+end
+
+-- Presses that reached each rotation's button, and how many were followed by a cast: the one
+-- thing that tells, from a screenshot of the window, which part of the way is not working.
+local stats = {} -- by rotation id: { presses =, casts =, at =, open = }
+local lastPress
+
+function OK.CountPress(id)
+    local s = stats[id]
+    if not s then
+        s = { presses = 0, casts = 0 }
+        stats[id] = s
+    end
+    s.presses = s.presses + 1
+    s.at = GetTime and GetTime() or 0
+    s.open = true
+    lastPress = s
+end
+
+-- A cast of the player's own, within a second of a press not yet counted.
+local function CountCast()
+    local s = lastPress
+    if not (s and s.open) then return end
+    s.open = false
+    if (GetTime and GetTime() or 0) - s.at <= 1 then
+        s.casts = s.casts + 1
+        if OK.RefreshEditor then OK.RefreshEditor() end
+    end
+end
+
+--- Starts the count again (after a change that should make presses cast).
+function OK.ResetStats(rot) stats[rot.id] = nil end
+
+--- Presses that reached the rotation and casts that followed, since the game was loaded.
+function OK.PressStats(rot)
+    local s = stats[rot.id]
+    return s and s.presses or 0, s and s.casts or 0
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- Applying everything (only out of combat: the game locks secure buttons in combat)
 -- ---------------------------------------------------------------------------------------------
 
@@ -1051,6 +1354,7 @@ function OK.Apply()
         if not live[id] then EmptyButton(id, b) end
     end
     appliedMacros = MacroState()
+    OK.Wire()
     OK.UpdateIcons()
     if OK.RefreshEditor then OK.RefreshEditor() end
     return true
@@ -1073,6 +1377,40 @@ local function QueueApply()
         OK.Apply()
     end)
 end
+
+-- The bars or the keys changed: look again where each rotation's macro sits (the game says so
+-- often, also for the keys OneKey itself points, so several in a row are one look).
+local wireQueued = false
+local function QueueWire()
+    if wireQueued or not OK.db then return end
+    wireQueued = true
+    C_Timer.After(0.3, function()
+        wireQueued = false
+        OK.Wire()
+        if OK.RefreshEditor then OK.RefreshEditor() end
+    end)
+end
+local watch = CreateFrame("Frame")
+for _, event in ipairs({
+    "ACTIONBAR_SLOT_CHANGED",
+    "ACTIONBAR_PAGE_CHANGED",
+    "UPDATE_BONUS_ACTIONBAR",
+    "UPDATE_SHAPESHIFT_FORM",
+    "UPDATE_BINDINGS",
+    "PLAYER_ENTERING_WORLD",
+    "UNIT_SPELLCAST_SENT",
+    "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_CHANNEL_START",
+}) do
+    pcall(watch.RegisterEvent, watch, event) -- (not every game version has every one)
+end
+watch:SetScript("OnEvent", function(_, event, unit)
+    if event:find("^UNIT_SPELLCAST") then
+        if unit == "player" then CountCast() end
+    else
+        QueueWire()
+    end
+end)
 
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1106,7 +1444,11 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
         ResetSteps()
         OK.UpdateIcons()
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if pending then OK.Apply() end
+        if pending then
+            OK.Apply()
+        elseif wirePending then
+            OK.Wire()
+        end
         ResetSteps() -- a fight fought by mouseover alone never had a target to lose
         OK.UpdateIcons()
     elseif event == "UPDATE_MACROS" then
@@ -1122,9 +1464,29 @@ SLASH_ONEKEY1 = "/onekey"
 SLASH_ONEKEY2 = "/1k"
 SlashCmdList.ONEKEY = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    local key, name = msg:match("^key%s+(%S+)%s*(.*)$")
     if msg == "reset" then
         ResetSteps()
         OK.Print("every rotation starts again from its first tile.")
+    elseif key then
+        -- "/onekey key F" (the rotation open in the window) or "/onekey key F shadow levelling";
+        -- "/onekey key none" takes the key away.
+        local rot = name == "" and OK.Selected and OK.Selected() or nil
+        for _, r in ipairs(OK.MyRotations()) do
+            if name ~= "" and r.name:lower() == name then rot = r end
+        end
+        if not rot then
+            OK.Print(
+                name == "" and "open /onekey, click the rotation, then type this again."
+                    or ('no rotation is called "' .. name .. '".')
+            )
+        elseif InCombatLockdown() then
+            OK.Print("you are in combat: type this again after the fight.")
+        else
+            key = OK.SetKey(rot, key)
+            OK.Print(key and (key .. " now presses " .. rot.name .. ".") or (rot.name .. " has no key of its own now."))
+            if OK.RefreshEditor then OK.RefreshEditor() end
+        end
     else
         OK.ToggleEditor()
     end

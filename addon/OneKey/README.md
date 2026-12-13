@@ -20,8 +20,23 @@ completely and start it again (a reload is not enough the first time: the window
    - **2. Then**: the main row. Choose **In order** or **Best available** at the top right.
    - **3. Hold Alt and press for**: one spell on the held key, usually the wand.
 3. Drag a square to move it. Right-click it, or drag it out of the window, to remove it.
-4. Press **Put it on my bar**, then click any action bar slot. Bind that slot's key as you normally do
-   (Dominos: `/kb`, hover the slot, press the key). Keep pressing that key in a fight.
+4. Press **Put it on my bar**, then click any action bar slot (the game's bars or Dominos). Bind that
+   slot's key as you normally do (Dominos: `/kb`, hover the slot, press the key). Keep pressing that
+   key in a fight. The first line of **Checks** says which key presses the rotation and how many of
+   your presses arrived.
+
+## How the key reaches the rotation
+
+- WoW Forever does not let a macro on a bar press a hidden button that casts. So the bar button is only
+  the picture: OneKey points every key bound to that bar button straight at the rotation, and makes the
+  bar button press the rotation when you click it with the mouse. This happens by itself, out of combat,
+  whenever you move the macro or change a key.
+- Take the macro off the bar and the key goes back to what it was.
+- A bar addon OneKey cannot read (it reads the game's own bars and Dominos)? Give the rotation a key of
+  its own: open `/onekey`, click the rotation, then type `/onekey key F` (any key; `/onekey key none`
+  takes it away).
+- If Checks says presses arrive but no spell follows, and you had an enemy in range, press
+  **Try other way** there: your macros are then run by name instead of as written-out lines.
 
 ## In order or Best available
 
@@ -42,7 +57,7 @@ completely and start it again (a reload is not enough the first time: the window
 ## Your own macros in a rotation
 
 - Drag a macro from the macro window (`/macro`) into the second row. The square always runs that macro's
-  current text.
+  current text (its lines are written into the press; a very long macro is run by its name).
 - Or press **+ Macro lines** and type commands (for example `/use 13`).
 - Macros go in the second row only: the game cannot limit a macro to once per target.
 - Still one spell per press: after a spell goes off, the rest of that press cannot cast.
@@ -74,9 +89,17 @@ completely and start it again (a reload is not enough the first time: the window
 
 - `/onekey` or `/1k`: open or close the window.
 - `/onekey reset`: start every rotation again from its first square (out of combat).
+- `/onekey key F`: give the rotation open in the window its own key (`/onekey key F shadow levelling`
+  names it; `/onekey key none` takes the key away).
 
 ## Changes
 
+- **0.3.0**: fixes "I press the button and nothing casts" on WoW Forever. The game refuses a bar macro
+  that presses a hidden button, which is how every earlier version was wired. The key bound to the bar
+  button now goes straight to the rotation, the bar button presses it on a mouse click, and a macro in
+  a square is written into the press instead of going through a second hidden button. Checks shows the
+  key and counts presses and casts. A top row too long for one press is cast strictly in order instead
+  of through a second button. New: `/onekey key`.
 - **0.2.1**: the bar button shows the spell the next press will cast (it showed a question mark for a
   rotation made of macros). A Best available row holding nothing but macros is switched to In order,
   once, so it cycles one macro per press. Mouseover macros cycle without a target. Every rotation
