@@ -2,6 +2,7 @@
 -- to look at the layout outside the game. Icons are coloured squares with initials: the game's
 -- icon art is not available here.
 -- Run from the repository root: luajit addon/tests/onekey_render.lua out.html [state]
+-- (states: cooldowns, checks, cycle, stuck, macro)
 package.path = "addon/tests/?.lua;" .. package.path
 local game = require("onekey_stub")
 local outPath, state = arg[1] or "onekey.html", arg[2] or "cooldowns"
@@ -49,6 +50,24 @@ elseif state == "checks" then
     OK.AddTile(rot, "loop", "Holy Fire")
     OK.Apply()
     pick("My burst")
+elseif state == "cycle" or state == "stuck" then
+    -- Four of the player's own mouseover macros: cycling in order, or stuck in Best available.
+    for _, m in ipairs({
+        { "pain mouse", "Shadow Word: Pain" },
+        { "Plaugue mouse", "Devouring Plague" },
+        { "Mind mouse", "Mind Blast" },
+        { "Mind Flay", "Mind Flay" },
+    }) do
+        CreateMacro(m[1], "icon", "#showtooltip\n/cast [@mouseover,harm,nodead][] " .. m[2], true)
+    end
+    local rot = OK.NewRotation()
+    rot.name, rot.mode, rot.mod = "Macro shadow", state == "stuck" and "best" or "order", "Shoot"
+    for _, name in ipairs({ "pain mouse", "Plaugue mouse", "Mind mouse", "Mind Flay" }) do
+        OK.AddTile(rot, "loop", { macro = name })
+    end
+    OK.Apply()
+    OK.EnsureMacro(rot)
+    pick("Macro shadow")
 elseif state == "macro" then
     pick("Shadow levelling")
     ui.OpenMacroBox(nil)

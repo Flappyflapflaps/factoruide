@@ -289,7 +289,7 @@ game.fightState()
 advice = OK.Advise(mine)
 found = nil
 for _, a in ipairs(advice) do
-    if a.text:find("With a macro in the row", 1, true) then found = true end
+    if a.text:find("cannot tell whether a macro cast", 1, true) then found = true end
 end
 check(found, "says why each press moves on")
 -- Best available with a macro and typed lines.
@@ -314,7 +314,7 @@ check(not ok, "refuses typed lines that press a OneKey button")
 
 -- The macro for the bar.
 local _, _, body = GetMacroInfo(GetMacroIndexByName("1K Shadow levell"))
-check(body == "#showtooltip Mind Flay\n/click " .. OK.ButtonName(shadow), "macro body: " .. body)
+check(body == "#showtooltip Shadow Word: Pain\n/click " .. OK.ButtonName(shadow), "macro body: " .. body)
 check(game.macros[GetMacroIndexByName("1K Shadow levell")].perChar == true, "character macro")
 shadow.name = "Shadow"
 OK.Apply()
@@ -596,6 +596,241 @@ check(#OK.MyRotations() == 7, "copy")
 SlashCmdList.ONEKEY("reset")
 SlashCmdList.ONEKEY("")
 check(not OneKeyEditor:IsShown(), "window toggles closed")
+
+-- ---------------------------------------------------------------------------------------------
+-- First report from the game on 0.2: a "Best available" rotation of four mouseover macros showed
+-- a question mark on the bar and never got past its first macro.
+-- ---------------------------------------------------------------------------------------------
+game.combat = false
+game.leaveCombat()
+game.mods = {}
+game.mouseover = "none"
+-- Which spell a macro is about.
+check(
+    OK.TextSpell("#showtooltip\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain") == "Shadow Word: Pain",
+    "mouseover macro"
+)
+check(OK.TextSpell("/castsequence reset=target Smite, Mind Blast") == "Smite", "first spell of a sequence")
+check(OK.TextSpell("/cast !Shoot") == "Shoot", "the ! in front of a toggle")
+check(OK.TextSpell("/cast smite(Rank 2)") == "Smite", "a rank after the name")
+check(OK.TextSpell("/use 13\n/cast Mind Blast") == "Mind Blast", "an item line is passed over")
+check(OK.TextSpell("/use 13\n/startattack") == nil, "no spell in it")
+check(OK.TextSpell("#showtooltip Mind Blast\n/cast Smite") == "Mind Blast", "#showtooltip names the picture")
+check(OK.TextSpell("/cast [mod:shift] Smite; Mind Blast") == "Mind Blast", "the choice that holds now")
+game.mods.shift = true
+check(OK.TextSpell("/cast [mod:shift] Smite; Mind Blast") == "Smite", "the choice that holds with Shift held")
+game.mods = {}
+
+CreateMacro("pain mouse", "icon", "#showtooltip\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain", true)
+CreateMacro(
+    "Plaugue mouse",
+    "icon",
+    "#showtooltip Devouring Plague\n/cast [@mouseover,harm,nodead][] Devouring Plague",
+    true
+)
+CreateMacro("Mind mouse", "icon", "/cast [@mouseover,harm,nodead][] Mind Blast", true)
+CreateMacro("Mind Flay", "icon", "#showtooltip\n/cast Mind Flay", true)
+-- As version 0.2.0 saved it.
+db.nextId = db.nextId + 1
+local nick = {
+    id = db.nextId,
+    class = "PRIEST",
+    name = "Nick shadow",
+    mode = "best",
+    start = {},
+    loop = { { macro = "pain mouse" }, { macro = "Plaugue mouse" }, { macro = "Mind mouse" }, { macro = "Mind Flay" } },
+    mod = "Shoot",
+    autoTarget = false,
+}
+table.insert(db.rotations, nick)
+cooldowns.mode = "best"
+db.cycled = nil
+OK.InitDB()
+check(nick.mode == "order", "a Best available row of nothing but macros now cycles")
+check(cooldowns.mode == "best", "a Best available row of spells is left alone")
+check(#OK.notices == 1 and OK.notices[1]:find("Nick shadow", 1, true), "and says so once: " .. tostring(OK.notices[1]))
+nick.mode = "best"
+OK.InitDB()
+check(nick.mode == "best", "switched back by the player, it stays Best available")
+-- The checks offer the switch.
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if a.fixLabel == "Cycle them" then found = a end
+end
+check(found and found.text:find("pain mouse", 1, true), "Best available with macros: the checks say why it sticks")
+found.fix()
+check(nick.mode == "order", "one press of the fix makes it cycle")
+OK.Apply()
+plan = OK.Build(nick)
+check(plan.engine == "steps" and #plan.steps == 4 and plan.free, "four macros in order: one per press")
+check(plan.icon == "Shadow Word: Pain", "its first picture is the first macro's spell")
+local nb = _G[OK.ButtonName(nick)]
+check(nb._attr.okalive == "[@target,harm,nodead][@mouseover,harm,nodead] 1", "an enemy under the mouse counts")
+check(b._attr.okalive == "[@target,harm,nodead] 1", "spells only: the target counts, as before")
+check(OK.EnsureMacro(nick) == "1K Nick shadow", "its macro")
+_, _, body = GetMacroInfo(GetMacroIndexByName("1K Nick shadow"))
+check(body == "#showtooltip Shadow Word: Pain\n/click " .. OK.ButtonName(nick), "never a bare question mark: " .. body)
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if a.text:find("finds no spell", 1, true) then found = true end
+end
+check(not found, "every macro's spell was found")
+
+-- A fight, one press per spell: the macros in turn, and the bar shows the one that comes next.
+local function icon() return game.icon("1K Nick shadow") end
+local function pressAt(gap)
+    game.press(nb)
+    game.now = game.now + gap
+end
+game.combat = true
+newFight()
+game.fightState()
+game.tick()
+check(icon() == "Shadow Word: Pain", "before the first press: " .. tostring(icon()))
+pressAt(1.6)
+check(icon() == "Devouring Plague", "after Pain the bar shows Plague: " .. tostring(icon()))
+pressAt(1.6)
+check(icon() == "Mind Blast", "then Mind Blast: " .. tostring(icon()))
+pressAt(1.6)
+check(icon() == "Mind Flay", "then Mind Flay: " .. tostring(icon()))
+pressAt(1)
+check(icon() == "Shadow Word: Pain", "then round to Pain: " .. tostring(icon()))
+pressAt(1) -- Mind Flay is still channelling: nothing happens and the turn is kept
+check(icon() == "Shadow Word: Pain" and game.clipped == 0, "a press during Mind Flay changes nothing")
+game.now = game.now + 1.5
+pressAt(1.6)
+check(
+    casts() == "Shadow Word: Pain > Devouring Plague > Mind Blast > Mind Flay > Shadow Word: Pain",
+    "four macros, one per press, round and round: " .. casts()
+)
+-- The game puts the picture back to what the macro's text says; OneKey corrects it at once.
+game.reshow()
+check(icon() == "Shadow Word: Pain", "the game's own picture is the first spell")
+game.tick()
+check(icon() == "Devouring Plague", "put right within a tick: " .. tostring(icon()))
+local sets = game.iconSets
+game.tick()
+game.tick()
+check(game.iconSets == sets, "nothing is sent to the game while the picture is right")
+-- The held key.
+game.mods.alt = true
+game.tick()
+check(icon() == "Shoot", "Alt held: the bar shows the wand: " .. tostring(icon()))
+game.mods = {}
+game.tick()
+check(icon() == "Devouring Plague", "Alt let go: back to the spell in turn")
+-- The target dies: the next one starts from the first macro.
+game.setTarget("dead")
+game.fightState()
+game.tick()
+check(nb._attr.step == 1 and icon() == "Shadow Word: Pain", "dead target: first macro again")
+
+-- No target at all, an enemy under the mouse: the macros aim by themselves and still take turns.
+game.setTarget("none")
+game.fightState()
+game.mouseover = "enemy"
+game.now = game.now + 100
+game.log = {}
+pressAt(1.6)
+pressAt(1.6)
+check(
+    casts() == "Shadow Word: Pain > Devouring Plague" and game.log[2].on == "mouseover",
+    "mouseover without a target cycles: " .. casts()
+)
+check(icon() == "Mind Blast", "and the bar keeps up: " .. tostring(icon()))
+game.mouseover = "none"
+game.tick()
+check(icon() == "Shadow Word: Pain", "nothing to hit: the next press starts from the first macro")
+game.combat = false
+game.leaveCombat()
+game.fightState()
+check(nb._attr.step == 3, "(a fight by mouseover alone never told the button it was over)")
+game.fire("PLAYER_REGEN_ENABLED")
+check(nb._attr.step == 1, "combat over: every rotation starts from its first tile")
+
+-- "Macros changed" from the game for no reason of ours does not start the turn again.
+game.fire("UPDATE_MACROS") -- (the one from making the rotation's own macro)
+game.runTimers()
+game.setTarget("enemy")
+game.now = game.now + 100
+pressAt(1.6)
+pressAt(1.6)
+check(nb._attr.step == 3, "two presses out of combat: third macro next: " .. tostring(nb._attr.step) .. " " .. casts())
+game.fire("UPDATE_MACROS")
+game.runTimers()
+check(nb._attr.step == 3, "an unrelated macro change keeps the turn")
+-- One of its macros is rewritten: the button is written again and the bar follows.
+local pm = GetMacroIndexByName("pain mouse")
+EditMacro(pm, "pain mouse", "icon", "#showtooltip\n/cast [@mouseover,harm,nodead][] Smite")
+game.fire("UPDATE_MACROS")
+game.runTimers()
+check(nb._attr.step == 1 and icon() == "Smite", "the macro now casts Smite, and the bar shows it: " .. tostring(icon()))
+-- A macro with no spell in it has no picture, and the checks say which.
+EditMacro(pm, "pain mouse", "icon", "/use 13")
+game.fire("UPDATE_MACROS")
+game.runTimers()
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if a.text:find("finds no spell in pain mouse", 1, true) then found = true end
+end
+check(found, "the checks name the macro without a spell")
+check(icon() == "Devouring Plague", "the bar then shows the first spell it can find: " .. tostring(icon()))
+EditMacro(pm, "pain mouse", "icon", "#showtooltip\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain")
+game.fire("UPDATE_MACROS")
+game.runTimers()
+
+-- Spells in order (the game's own list): the bar follows the list as spells really go off.
+check(OK.EnsureMacro(order), "macro for the in-order rotation")
+local function orderIcon() return game.icon(order.macro) end
+game.combat = true
+newFight()
+game.tick()
+check(orderIcon() == "Shadow Word: Pain", "in order, first: " .. tostring(orderIcon()))
+game.press(ob)
+check(orderIcon() == "Smite", "in order, after Pain: " .. tostring(orderIcon()))
+game.now = game.now + 0.5
+game.press(ob) -- still on the global cooldown: Smite did not go off
+check(orderIcon() == "Smite", "a press that cast nothing does not move the picture")
+game.now = game.now + 1.2
+game.press(ob)
+check(orderIcon() == "Mind Blast", "in order, after Smite: " .. tostring(orderIcon()))
+-- Once-per-target spells come first on the picture too.
+shadow.name = "Shadow levelling"
+OK.Apply()
+local function shadowIcon() return game.icon(shadow.macro) end
+newFight()
+game.tick()
+check(shadowIcon() == "Shadow Word: Pain", "new target: its first once-only spell: " .. tostring(shadowIcon()))
+game.press(b)
+check(shadowIcon() == "Devouring Plague", "then the next once-only spell: " .. tostring(shadowIcon()))
+game.now = game.now + 1.6
+game.press(b)
+game.now = game.now + 1.6
+game.press(b)
+check(shadowIcon() == "Mind Flay", "then the filler: " .. tostring(shadowIcon()))
+game.combat = false
+game.leaveCombat()
+game.fightState()
+
+-- A game without SetMacroSpell: the picture stays on the first spell, and the checks say so.
+local keep = SetMacroSpell
+SetMacroSpell = nil
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if a.text:find("cannot change a bar picture", 1, true) then found = true end
+end
+check(found and not OK.LiveIcon(), "no live picture in this game: said plainly")
+OK.UpdateIcons()
+SetMacroSpell = keep
+check(OK.LiveIcon(), "back with the function")
+game.fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "SetMacroSpell()")
+check(OK.LiveIcon(), "another addon's refusal is not ours")
+game.fire("ADDON_ACTION_BLOCKED", "OneKey", "SetMacroSpell()")
+sets = game.iconSets
+game.reshow()
+game.tick()
+check(not OK.LiveIcon() and game.iconSets == sets, "refused by the game once: OneKey stops asking")
+OK.iconRefused = nil
 
 -- Ready-made rotations are added once: a deleted one stays deleted after a reload.
 OK.DeleteRotation(cooldowns)

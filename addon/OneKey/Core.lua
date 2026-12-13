@@ -13,12 +13,15 @@
 --   * "In order" is one "/castsequence" (it also moves on only when a spell really went off).
 --     With a macro tile in the row the game cannot tell whether it cast, so each press then moves
 --     to the next tile.
+-- The picture on the bar: ordinary code (not the secure button) works out which spell the next
+-- press will try and tells the game to show it on the rotation's macro (SetMacroSpell), also
+-- during a fight.
 -- One press's text stays within 255 letters (the game's macro limit): longer lists carry on in
 -- helper buttons, pressed with "/click" from the text.
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.2.0"
+OK.VERSION = "0.2.1"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -111,6 +114,35 @@ local function Upgrade(rot)
     if type(rot.mod) == "table" then rot.mod = rot.mod.spell end
 end
 
+-- Version 0.2.0 let "Best available" hold nothing but macros. The game cannot tell which macro is
+-- ready, so every press tried the first one and the others hardly ever got a turn. Such a
+-- rotation now casts one macro per press, in order (once; the player can switch it back).
+local function CycleMacroRows(db)
+    if db.cycled then return end
+    db.cycled = true
+    OK.notices = OK.notices or {}
+    for _, rot in ipairs(db.rotations) do
+        local macros, spells = 0, 0
+        for _, tile in ipairs(rot.loop) do
+            if tile.spell then
+                spells = spells + 1
+            else
+                macros = macros + 1
+            end
+        end
+        if rot.mode == "best" and macros >= 2 and spells == 0 then
+            rot.mode = "order"
+            table.insert(
+                OK.notices,
+                '"'
+                    .. tostring(rot.name)
+                    .. '" now casts one macro per press, in order, and its bar button shows the next spell. '
+                    .. "(Best available cannot tell which macro is ready.)"
+            )
+        end
+    end
+end
+
 function OK.InitDB()
     OneKeyDB = OneKeyDB or {}
     local db = OneKeyDB
@@ -121,6 +153,7 @@ function OK.InitDB()
     for _, rot in ipairs(db.rotations) do
         Upgrade(rot)
     end
+    CycleMacroRows(db)
     AddReadyMade(db)
     OK.db = db
     return db
@@ -300,6 +333,104 @@ function OK.MacroInfo(name)
     return icon, body or ""
 end
 
+local SHOW_LINE = { ["#showtooltip"] = true, ["#show"] = true }
+local CAST_LINE = { ["/cast"] = true, ["/use"] = true, ["/spell"] = true, ["/castsequence"] = true }
+
+local function IsSpell(name)
+    if not name or name == "" then return false end
+    if OK.spellbookRead then return OK.Knows(name) end
+    return SpellIcon(name) ~= nil
+end
+
+-- The spell named by one choice of a macro line ("[cond] Spell", "reset=target A, B", "!Spell",
+-- "Spell(Rank 2)"), or nil when it names no spell of this character (an item, a bag slot).
+local function ChoiceSpell(text)
+    local rest = text or ""
+    while true do
+        local after = rest:match("^%s*%b[](.*)$")
+        if not after then break end
+        rest = after
+    end
+    rest = rest:gsub("^%s*reset=%S+", "")
+    local name = (rest:match("^%s*([^,]*)") or ""):gsub("^%s*!", ""):match("^%s*(.-)%s*$")
+    if IsSpell(name) then return OK.ProperName(name) end
+    local bare = name:gsub("%s*%([^()]*%)$", "") -- "Smite(Rank 2)"
+    if bare ~= name and IsSpell(bare) then return OK.ProperName(bare) end
+    return nil
+end
+
+-- The spell a line's choices give: the choice whose conditions hold right now (mouseover, a held
+-- key...), else the first choice that names a spell.
+local function ArgSpell(arg)
+    if SecureCmdOptionParse then
+        local ok, now = pcall(SecureCmdOptionParse, arg)
+        local spell = ok and type(now) == "string" and ChoiceSpell(now) or nil
+        if spell then return spell end
+    end
+    for choice in (arg .. ";"):gmatch("([^;]*);") do
+        local spell = ChoiceSpell(choice)
+        if spell then return spell end
+    end
+    return nil
+end
+
+--- The spell a piece of macro text is about, as the game picks a macro's picture: what its
+--- "#showtooltip" line names, else its first line that casts a spell. Nil when there is none.
+function OK.TextSpell(text)
+    local shown, cast
+    for line in (text or ""):gmatch("[^\r\n]+") do
+        local cmd, arg = line:match("^%s*(%S+)%s*(.-)%s*$")
+        cmd = cmd and cmd:lower()
+        if cmd and arg ~= "" then
+            if SHOW_LINE[cmd] and not shown then
+                shown = ArgSpell(arg)
+            elseif CAST_LINE[cmd] and not cast then
+                cast = ArgSpell(arg)
+            end
+        end
+    end
+    return shown or cast
+end
+
+local function SpellNameOf(id)
+    if type(id) == "string" then return id end
+    if type(id) ~= "number" then return nil end
+    if C_Spell and C_Spell.GetSpellName then
+        local ok, name = pcall(C_Spell.GetSpellName, id)
+        if ok and type(Plain(name)) == "string" then return name end
+    end
+    if GetSpellInfo then
+        local ok, name = pcall(GetSpellInfo, id)
+        if ok and type(Plain(name)) == "string" then return name end
+    end
+    return nil
+end
+
+-- What the game says a macro shows right now (a spell's number), or nil.
+local function MacroShows(name)
+    if not GetMacroSpell then return nil end
+    local ok, id = pcall(GetMacroSpell, name)
+    if not ok then return nil end
+    return Plain(id)
+end
+
+--- The spell a tile casts, for the picture on the bar: the spell itself; for one of the player's
+--- macros, the spell the game shows on that macro right now, else what its text names; for typed
+--- lines, what they name. Nil when it cannot be told (a macro that only uses an item, say).
+function OK.TileSpell(tile)
+    local kind = OK.TileKind(tile)
+    if kind == "spell" then return tile.spell end
+    if kind == "macro" then
+        local _, body = OK.MacroInfo(tile.macro)
+        if not body then return nil end
+        local live = SpellNameOf(MacroShows(tile.macro))
+        if live and live ~= "" then return OK.ProperName(live) end
+        return OK.TextSpell(body)
+    end
+    if kind == "text" then return OK.TextSpell(tile.text) end
+    return nil
+end
+
 -- Why a tile cannot be used right now (plain words), or nil when it can.
 function OK.TileProblem(tile)
     local kind = OK.TileKind(tile)
@@ -426,7 +557,9 @@ end
 ---   helpers = { { text = } or { macro = } ... }  helper buttons, by number
 ---   once, main = the usable tiles of each row;  skipped = { { tile =, why = } ... }
 ---   filler  = the spell cast when the one in turn is not ready (in order only), or nil
----   modText = text of the held-key press, or nil;  icon = spell shown on the bar
+---   modText = text of the held-key press, or nil;  icon = spell shown on the bar before any
+---   press;  onceKeys, seqKey = the names the game keeps the "/castsequence" lists under;
+---   free = true when a tile aims by itself (a macro), so a mouseover enemy counts as a target
 function OK.Build(rot)
     local plan = { steps = {}, loop = 1, helpers = {}, once = {}, main = {}, skipped = {} }
     local function usable(list, into)
@@ -477,8 +610,10 @@ function OK.Build(rot)
     if rot.autoAttack then table.insert(head, allHarm and "/startattack" or "/startattack [harm,nodead]") end
 
     local onceLines = {}
-    for _, tile in ipairs(once) do
-        table.insert(onceLines, "/castsequence " .. cond(tile.spell) .. "reset=target " .. tile.spell .. ", null")
+    plan.onceKeys = {}
+    for i, tile in ipairs(once) do
+        plan.onceKeys[i] = "reset=target " .. tile.spell .. ", null"
+        table.insert(onceLines, "/castsequence " .. cond(tile.spell) .. plan.onceKeys[i])
     end
 
     -- Lines that do not fit one press's text carry on in helper buttons, each ending with a
@@ -537,12 +672,13 @@ function OK.Build(rot)
         for _, tile in ipairs(main) do
             names[#names + 1] = tile.spell
         end
-        local seq = allMainHarm
-            and ("/castsequence " .. cond(last.spell) .. "reset=target/combat " .. table.concat(names, ", "))
+        local seqKey = allMainHarm and ("reset=target/combat " .. table.concat(names, ", "))
+        local seq = seqKey and ("/castsequence " .. cond(last.spell) .. seqKey)
         if seq and #seq <= MACRO_LIMIT - RESERVE then
             -- The game's own list: it moves on only when the spell in turn really went off. When
             -- that spell is not ready, the last one is cast instead on the same press.
             plan.engine = "sequence"
+            plan.seqKey = seqKey
             plan.filler = last.spell
             plan.steps[1] = assemble({ seq, line(last) })
         else
@@ -563,14 +699,14 @@ function OK.Build(rot)
         table.insert(lines, "/cast " .. AIM_COND[SpellAim(rot.mod)] .. rot.mod)
         plan.modText = table.concat(lines, "\n")
     end
-    local first = main[1] and main[1].spell and main[1] or nil
     for _, tile in ipairs(main) do
-        if not first and tile.spell then first = tile end
+        if not tile.spell then plan.free = true end
     end
-    plan.icon = (plan.engine ~= "best" and last and last.spell)
-        or (first and first.spell)
-        or (once[1] and once[1].spell)
-        or nil
+    -- The picture before any press: the first spell a new target gets.
+    plan.icon = once[1] and once[1].spell or nil
+    for _, tile in ipairs(main) do
+        plan.icon = plan.icon or OK.TileSpell(tile)
+    end
     return plan
 end
 
@@ -580,7 +716,8 @@ end
 
 -- Runs in the game's restricted environment before each click: pick this press's macro text.
 -- The held key gives its own text. With one tile per press ("steps"), move on to the next tile,
--- except while channelling; no live enemy targeted starts again from the first tile.
+-- except while channelling; no live enemy (targeted, or under the mouse when a macro aims by
+-- itself) starts again from the first tile.
 OK.PRESS_SNIPPET = [=[
     if down then return false end
     local mod = self:GetAttribute("okmod")
@@ -596,7 +733,7 @@ OK.PRESS_SNIPPET = [=[
     end
     local loop = self:GetAttribute("okloop") or 1
     local step = self:GetAttribute("step") or 1
-    if not SecureCmdOptionParse("[@target,harm,nodead] 1") then step = 1 end
+    if not SecureCmdOptionParse(self:GetAttribute("okalive") or "[@target,harm,nodead] 1") then step = 1 end
     if step > n then step = loop end
     self:SetAttribute("macrotext", self:GetAttribute("okm" .. step) or "")
     if not SecureCmdOptionParse("[channeling] 1") then
@@ -620,7 +757,10 @@ OK.RESET_SNIPPET = [=[
 local header
 local buttons = {} -- by rotation id
 local helpers = {} -- by helper name
+local plans = {} -- by rotation id: what OK.Apply last gave the button
 local refCount = 0
+local ALIVE = "[@target,harm,nodead] 1"
+local ALIVE_FREE = "[@target,harm,nodead][@mouseover,harm,nodead] 1"
 
 local function Header()
     if header then return header end
@@ -682,7 +822,10 @@ local function Button(rot)
     b:SetAttribute("step", 1)
     SecureHandlerWrapScript(b, "OnClick", h, OK.PRESS_SNIPPET)
     b:SetScript("PreClick", Hush)
-    b:SetScript("PostClick", Unhush)
+    b:SetScript("PostClick", function()
+        Unhush()
+        OK.UpdateIcons()
+    end)
     refCount = refCount + 1
     h:SetFrameRef("ok" .. refCount, b)
     h:SetAttribute("oknum", refCount)
@@ -726,7 +869,9 @@ local function ApplyButton(rot, plan)
     local mod = OK.db.modifier
     b:SetAttribute("okmod", (plan.modText and mod ~= "none") and mod or nil)
     b:SetAttribute("okmodtext", plan.modText)
+    b:SetAttribute("okalive", plan.free and ALIVE_FREE or ALIVE)
     b:SetAttribute("step", 1)
+    plans[rot.id] = plan
     local oldHelpers = b.okHelpers or 0
     for i = 1, math.max(oldHelpers, #plan.helpers) do
         SetHelper(HELPER_PREFIX .. rot.id .. "_" .. i, plan.helpers[i])
@@ -736,6 +881,7 @@ end
 
 -- Buttons of deleted rotations do nothing any more (a button cannot be destroyed).
 local function EmptyButton(id, b)
+    plans[id] = nil
     b:SetAttribute("okcount", 0)
     b:SetAttribute("okmod", nil)
     b:SetAttribute("okmodtext", nil)
@@ -788,6 +934,72 @@ function OK.EnsureMacro(rot, plan)
     return name
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- The picture on the bar: the spell the next press will try
+-- ---------------------------------------------------------------------------------------------
+
+local function Holds(cond)
+    if not SecureCmdOptionParse then return false end
+    local ok, yes = pcall(SecureCmdOptionParse, cond)
+    return ok and yes ~= nil
+end
+
+-- Where the game's own "/castsequence" list stands (1 = at its start).
+local function SequenceAt(key)
+    if not QueryCastSequence then return 1 end
+    local ok, index = pcall(QueryCastSequence, key)
+    index = ok and Plain(index) or nil
+    return type(index) == "number" and index or 1
+end
+
+--- The spell the rotation's next press will try, worked out the way the button itself picks it:
+--- the held key's spell, else a once-per-target spell still to cast, else the tile in turn.
+--- Nil when it cannot be told.
+function OK.NextSpell(rot)
+    local plan, b = plans[rot.id], buttons[rot.id]
+    if not (plan and b) then return nil end
+    local mod = b:GetAttribute("okmod")
+    if mod and plan.modText and Holds("[mod:" .. mod .. "] 1") then return rot.mod end
+    for i, tile in ipairs(plan.once) do
+        if SequenceAt(plan.onceKeys[i]) == 1 then return tile.spell end
+    end
+    local main = plan.main
+    if #main == 0 then return nil end
+    local at = 1
+    if plan.engine == "steps" then
+        at = b:GetAttribute("step") or 1
+        if at > #main or not Holds(b:GetAttribute("okalive") or ALIVE) then at = 1 end
+    elseif plan.engine == "sequence" then
+        at = SequenceAt(plan.seqKey)
+        if at > #main then at = 1 end
+    end
+    return OK.TileSpell(main[at]) or plan.icon
+end
+
+local shown = {} -- by rotation id: { want = spell, got = what the game then said the macro shows }
+
+--- Shows on every rotation's macro the spell its next press will try. The game puts a macro's
+--- picture back to what its text says whenever it likes (a key held, a new target), so this runs
+--- after each press and a few times a second, and only speaks to the game when something changed.
+function OK.UpdateIcons()
+    if not (OK.db and OK.LiveIcon()) then return end
+    for _, rot in ipairs(OK.MyRotations()) do
+        if rot.macro and plans[rot.id] then
+            local want = OK.NextSpell(rot)
+            if want then
+                local last, got = shown[rot.id], MacroShows(rot.macro)
+                if not (last and last.want == want and last.got == got) then
+                    pcall(SetMacroSpell, rot.macro, want)
+                    shown[rot.id] = { want = want, got = MacroShows(rot.macro) }
+                end
+            end
+        end
+    end
+end
+
+--- True when this game lets an addon change a macro's picture (also during a fight).
+function OK.LiveIcon() return SetMacroSpell ~= nil and not OK.iconRefused end
+
 -- Removes the macro of a deleted rotation.
 function OK.DeleteMacro(rot)
     if InCombatLockdown() or not rot.macro then return end
@@ -800,6 +1012,26 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 local pending = false
+local appliedMacros
+
+-- The macros a rotation depends on, as one piece of text: the game says "macros changed" for many
+-- reasons, and only a change here needs the buttons written again (which starts every rotation
+-- from its first tile).
+local function MacroState()
+    local parts = {}
+    for _, rot in ipairs(OK.MyRotations()) do
+        for _, tile in ipairs(rot.loop) do
+            if type(tile) == "table" and tile.macro then
+                local _, body = OK.MacroInfo(tile.macro)
+                parts[#parts + 1] = tile.macro .. "=" .. (body or "(gone)")
+            end
+        end
+        if rot.macro then
+            parts[#parts + 1] = rot.macro .. (GetMacroIndexByName(rot.macro) > 0 and ":here" or ":gone")
+        end
+    end
+    return table.concat(parts, "\n")
+end
 
 function OK.Apply()
     if InCombatLockdown() then
@@ -818,6 +1050,8 @@ function OK.Apply()
     for id, b in pairs(buttons) do
         if not live[id] then EmptyButton(id, b) end
     end
+    appliedMacros = MacroState()
+    OK.UpdateIcons()
     if OK.RefreshEditor then OK.RefreshEditor() end
     return true
 end
@@ -846,17 +1080,37 @@ events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("SPELLS_CHANGED")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("UPDATE_MACROS")
-events:SetScript("OnEvent", function(_, event)
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+events:SetScript("OnEvent", function(_, event, a1, a2)
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        -- Should this game refuse the picture change, stop asking (the checks then say so).
+        if a1 == ADDON and tostring(a2):find("SetMacroSpell", 1, true) then
+            OK.iconRefused = true
+            if OK.RefreshEditor then OK.RefreshEditor() end
+        end
+        return
+    end
     if event == "PLAYER_LOGIN" then
         OK.InitDB()
         Unhush() -- the voice back on, had the game closed in the middle of a press
         OK.Apply()
+        for _, notice in ipairs(OK.notices or {}) do
+            OK.Print(notice)
+        end
+        OK.notices = nil
+        if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.2, OK.UpdateIcons) end
     elseif not OK.db then
         return
     elseif event == "PLAYER_TARGET_CHANGED" then
         ResetSteps()
+        OK.UpdateIcons()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then OK.Apply() end
+        ResetSteps() -- a fight fought by mouseover alone never had a target to lose
+        OK.UpdateIcons()
+    elseif event == "UPDATE_MACROS" then
+        if MacroState() ~= appliedMacros then QueueApply() end
     else
         QueueApply()
     end

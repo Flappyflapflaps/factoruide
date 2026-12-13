@@ -31,6 +31,14 @@ completely and start it again (a reload is not enough the first time: the window
 - **Best available**: every press casts the first spell of the row that is ready. A spell on cooldown, out
   of range or not learnt is passed over on the same press. Good for a few cooldown spells on one button.
 
+## The picture on the bar
+
+- The bar button shows the spell the next press will try, and changes as the rotation moves on.
+  Hold Alt and it shows the wand.
+- Before the first press it shows the first spell a new target gets.
+- For one of your own macros it shows the spell that macro casts (what its `#showtooltip` line names,
+  else its first `/cast` line). A macro with no spell in it (only `/use 13`, say) has no picture.
+
 ## Your own macros in a rotation
 
 - Drag a macro from the macro window (`/macro`) into the second row. The square always runs that macro's
@@ -38,9 +46,13 @@ completely and start it again (a reload is not enough the first time: the window
 - Or press **+ Macro lines** and type commands (for example `/use 13`).
 - Macros go in the second row only: the game cannot limit a macro to once per target.
 - Still one spell per press: after a spell goes off, the rest of that press cannot cast.
-- With a macro in an In order row the game cannot tell whether it cast, so each press moves to the next
-  square (pressing very fast can then skip one).
-- `#showtooltip` lines do nothing inside a rotation. A rotation's own "1K" macro cannot go inside a rotation.
+- **A row of macros: use In order.** Each press then runs the next macro, round and round, and the bar
+  button shows which spell comes next. The game cannot tell whether a macro cast, so a press made while
+  a spell is still casting moves on without it: press once per spell and watch the bar button.
+- Best available cannot see inside a macro: every press tries the first macro again, so the ones after
+  it rarely get a turn. The Checks box offers **Cycle them** when it sees this.
+- Mouseover macros work: with no target, an enemy under the mouse keeps the rotation going.
+- A rotation's own "1K" macro cannot go inside a rotation.
 
 ## What it does for you
 
@@ -62,5 +74,13 @@ completely and start it again (a reload is not enough the first time: the window
 
 - `/onekey` or `/1k`: open or close the window.
 - `/onekey reset`: start every rotation again from its first square (out of combat).
+
+## Changes
+
+- **0.2.1**: the bar button shows the spell the next press will cast (it showed a question mark for a
+  rotation made of macros). A Best available row holding nothing but macros is switched to In order,
+  once, so it cycles one macro per press. Mouseover macros cycle without a target. Every rotation
+  starts from its first square when combat ends. The Delete button's label fits.
+- **0.2.0**: drag-in squares, Best available, your own macros in a rotation, the new look, Checks.
 
 The window's heavy font is Inter Display Black (SIL Open Font License, see `Media/OneKeyHeavy-LICENSE.txt`).

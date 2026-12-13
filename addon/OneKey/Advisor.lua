@@ -51,7 +51,7 @@ function OK.Describe(rot, plan)
         out[#out + 1] = (#plan.once > 0 and "Then one" or "One")
             .. " square per press, in order: "
             .. table.concat(m, ", ")
-            .. ". Each press moves to the next square."
+            .. ". Each press moves to the next square, and the bar button shows the spell that comes next."
     end
     if plan.modText and MOD_WORD[OK.db.modifier] then
         out[#out + 1] = "Hold " .. MOD_WORD[OK.db.modifier] .. " and press: " .. rot.mod .. "."
@@ -94,6 +94,25 @@ function OK.Advise(rot, plan)
                     end
                 )
             end
+        end
+    end
+
+    -- Best available with a macro: the game cannot see inside it, so the first macro that can
+    -- cast wins every press.
+    if plan.engine == "best" and #plan.main > 1 then
+        local firstMacro
+        for i, tile in ipairs(plan.main) do
+            if not tile.spell and i < #plan.main then firstMacro = firstMacro or tile end
+        end
+        if firstMacro then
+            add(
+                "warn",
+                "Best available cannot tell when a macro is ready: every press tries "
+                    .. OK.TileName(firstMacro)
+                    .. " again and the squares after it rarely get a turn. Cast one square per press instead?",
+                "Cycle them",
+                function() rot.mode = "order" end
+            )
         end
     end
 
@@ -181,9 +200,28 @@ function OK.Advise(rot, plan)
         add(
             "info",
             hasMacro
-                    and "With a macro in the row the game cannot tell whether it cast, so each press moves to the next square. Presses made too fast can skip one."
+                    and "The game cannot tell whether a macro cast, so every press moves to the next square, also a press made while a spell is still casting. Press once per spell and watch the bar button."
                 or "This row mixes spells for an enemy with spells for yourself, so each press moves to the next square. Presses made too fast can skip one."
         )
+    end
+
+    -- The picture on the bar.
+    if #plan.main > 0 and plan.engine ~= "best" and plan.engine ~= "single" then
+        if not OK.LiveIcon() then
+            add("info", "This version of the game cannot change a bar picture in a fight: it stays on the first spell.")
+        else
+            for _, tile in ipairs(plan.main) do
+                if not OK.TileSpell(tile) then
+                    add(
+                        "info",
+                        "OneKey finds no spell in "
+                            .. OK.TileName(tile)
+                            .. ", so the bar button cannot show a picture for that square."
+                    )
+                    break
+                end
+            end
+        end
     end
 
     -- Skipped squares.

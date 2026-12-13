@@ -102,11 +102,16 @@ local function TileTip(b)
         end
     elseif kind == "macro" then
         lines[#lines + 1] = "Your macro. It always runs the macro's current text."
+        local spell = OK.TileSpell(tile)
+        lines[#lines + 1] = spell and ("Casts " .. spell .. ": that is the picture the bar button shows for it.")
+            or "OneKey finds no spell in it, so the bar button has no picture for it."
     else
         lines[#lines + 1] = "Your own macro lines:"
         for l in (tile.text or ""):gmatch("[^\n]+") do
             lines[#lines + 1] = l
         end
+        local spell = OK.TileSpell(tile)
+        if spell then lines[#lines + 1] = "Casts " .. spell .. "." end
         lines[#lines + 1] = "Click to change them."
     end
     local why = OK.TileProblem(tile)
@@ -416,20 +421,20 @@ local function BuildSidebar()
         end)
         ui.nav[i] = n
     end
-    ui.new = K.Button(side, "NEW", 46, 24, "default", function()
+    ui.new = K.Button(side, "NEW", 40, 24, "default", function()
         selected = OK.NewRotation()
         OK.RefreshEditor()
         Say("New rotation. Drag spells into the squares.")
     end)
-    ui.new:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 10, 12)
+    ui.new:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 8, 12)
     ui.copy = K.Button(side, "COPY", 46, 24, "default", function()
         if not selected then return end
         selected = OK.NewRotation(selected)
         OK.RefreshEditor()
         Say("Copied.")
     end)
-    ui.copy:SetPoint("LEFT", ui.new, "RIGHT", 6, 0)
-    ui.delete = K.Button(side, "DELETE", 52, 24, "default", function()
+    ui.copy:SetPoint("LEFT", ui.new, "RIGHT", 4, 0)
+    ui.delete = K.Button(side, "DELETE", 60, 24, "default", function()
         if not selected then return end
         if ui.confirmDelete ~= selected then
             ui.confirmDelete = selected
@@ -442,7 +447,7 @@ local function BuildSidebar()
         OK.RefreshEditor()
         Say("Deleted.")
     end)
-    ui.delete:SetPoint("LEFT", ui.copy, "RIGHT", 6, 0)
+    ui.delete:SetPoint("LEFT", ui.copy, "RIGHT", 4, 0)
 end
 
 local function BuildContent()
@@ -766,7 +771,7 @@ function OK.RefreshEditor()
     local best = selected.mode == "best"
     ui.best:SetKind(best and "yellow" or "default")
     ui.order:SetKind(best and "default" or "yellow")
-    ui.sub2:SetText(best and "the first one that is ready" or "in this order, round and round")
+    ui.sub2:SetText(best and "the first one that is ready" or "in order, round and round")
     ui.hint2:SetText(
         best and "Every press casts the first of these that is ready. Put the most important first."
             or "Cast in this order. Spells from your spellbook, or your own macros."
