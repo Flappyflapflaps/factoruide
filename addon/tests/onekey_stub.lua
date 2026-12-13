@@ -20,6 +20,8 @@ local game = {
     channelUntil = 0,
     ready = {}, -- spell -> time its cooldown ends
     target = "enemy", -- "enemy", "dead", "none", "friend"
+    mouseover = "none", -- the same, for what is under the mouse
+    tickers = {},
     targetId = 1,
     log = {}, -- { t =, spell =, on = }
     clipped = 0, -- casts that cut a channel short
@@ -284,7 +286,14 @@ function InCombatLockdown() return game.combat end
 function GetCursorPosition() return 400, 300 end
 C_Timer = {
     After = function(_, fn) table.insert(game.timers, fn) end,
+    NewTicker = function(_, fn) table.insert(game.tickers, fn) end,
 }
+-- What the game does a few times a second: every ticker runs once.
+function game.tick()
+    for _, fn in ipairs(game.tickers) do
+        fn()
+    end
+end
 function game.runTimers()
     local t = game.timers
     game.timers = {}
@@ -386,7 +395,7 @@ function CreateMacro(name, icon, body, perChar)
 end
 function EditMacro(i, name, icon, body)
     local m = game.macros[i]
-    m.name, m.icon, m.body = name, icon, body
+    m.name, m.icon, m.body, m.shown = name, icon, body, nil
 end
 function DeleteMacro(i) table.remove(game.macros, i) end
 function PickupMacro(name) game.cursor = { "macro", GetMacroIndexByName(name) } end
@@ -398,17 +407,20 @@ function ClearCursor() game.cursor = nil end
 -- ---------------------------------------------------------------------------------------------
 -- Macro conditions, as the game's SecureCmdOptionParse reads them (the few OneKey writes)
 -- ---------------------------------------------------------------------------------------------
-local function targetIs(what)
-    if what == "harm" then return game.target == "enemy" or game.target == "dead" end
-    if what == "dead" then return game.target == "dead" end
-    if what == "exists" then return game.target ~= "none" end
-end
-local function oneCond(c)
+local function oneCond(c, unit)
+    local state = unit == "mouseover" and game.mouseover or game.target
+    local function targetIs(what)
+        if what == "harm" then return state == "enemy" or state == "dead" end
+        if what == "dead" then return state == "dead" end
+        if what == "exists" then return state ~= "none" end
+    end
     if c == "" then return true end
     if c == "harm" then return targetIs("harm") end
     if c == "noharm" then return not targetIs("harm") end
     if c == "dead" then return targetIs("dead") end
     if c == "nodead" then return not targetIs("dead") end
+    if c == "exists" then return targetIs("exists") end
+    if c == "@mouseover" then return true end
     if c == "channeling" then return game.now < game.channelUntil end
     if c == "nochanneling" then return game.now >= game.channelUntil end
     if c == "combat" then return game.combat end
@@ -418,7 +430,7 @@ local function oneCond(c)
     error("conditional not simulated: " .. c)
 end
 -- Returns the text after the first bracket group that holds, and its unit ("player" for @player).
-local function optionParse(msg)
+local function choiceParse(msg)
     local rest, any = msg, false
     while true do
         local cond, after = rest:match("^%s*%[(.-)%]%s*(.*)$")
@@ -427,7 +439,10 @@ local function optionParse(msg)
         local ok, unit = true, nil
         for c in (cond .. ","):gmatch("%s*(.-)%s*,") do
             if c == "@player" then unit = "player" end
-            if not oneCond(c) then ok = false end
+            if c == "@mouseover" then unit = "mouseover" end
+        end
+        for c in (cond .. ","):gmatch("%s*(.-)%s*,") do
+            if not oneCond(c, unit) then ok = false end
         end
         -- (every group OneKey writes sits before the same text)
         local tail = after
@@ -440,7 +455,16 @@ local function optionParse(msg)
     if any then return nil end
     return (msg:match("^%s*(.-)%s*$")), nil
 end
+-- "[cond] A; [cond] B; C": the first choice whose conditions hold.
+local function optionParse(msg)
+    for choice in (msg .. ";"):gmatch("([^;]*);") do
+        local text, unit = choiceParse(choice)
+        if text then return text, unit end
+    end
+    return nil
+end
 game.optionParse = optionParse
+function SecureCmdOptionParse(msg) return optionParse(msg) end
 
 -- Frame handles: only attribute and frame-ref calls, as in the game.
 local function handle(f)
@@ -502,13 +526,15 @@ local function tryCast(name, unit)
     if not s or not knows then return false end
     if game.now < game.gcdUntil or game.now < game.castUntil then return false end
     if (game.ready[low] or 0) > game.now then return false end
-    if s.aim == "harm" and unit ~= "player" and game.target ~= "enemy" then return false end
+    local aimed = unit == "mouseover" and game.mouseover or game.target
+    if s.aim == "harm" and unit ~= "player" and aimed ~= "enemy" then return false end
     if s.aim == "harm" and unit == "player" then return false end
     if game.now < game.channelUntil then
         game.clipped = game.clipped + 1
         game.channelUntil = 0
     end
-    table.insert(game.log, { t = game.now, spell = name, on = (s.aim == "harm") and game.targetId or "me" })
+    local on = (s.aim ~= "harm") and "me" or (unit == "mouseover") and "mouseover" or game.targetId
+    table.insert(game.log, { t = game.now, spell = name, on = on })
     game.gcdUntil = game.now + 1.5
     if s.cd then game.ready[low] = game.now + s.cd end
     if s.cast then game.castUntil = game.now + s.cast end
@@ -543,6 +569,62 @@ local function castSequence(sequence, unit)
         if k:lower() == low then return tryCast(k, unit) end
     end
     return false -- "null", or a spell not known: nothing happens
+end
+
+-- Where a "/castsequence" list stands, as Blizzard's QueryCastSequence answers.
+function QueryCastSequence(sequence)
+    local seq = game.sequences[sequence]
+    if seq then return seq.index, nil, seq.spells[seq.index] end
+    local _, spells = sequence:match("^reset=([^%s]+)%s*(.*)")
+    return 1, nil, ((spells or sequence):match("^%s*([^,]*)") or ""):lower()
+end
+
+-- The picture of a macro. The game works it out from the macro's text ("#showtooltip Spell",
+-- else its first cast line, with the conditions as they stand); SetMacroSpell overrides that
+-- until the game works it out again (game.reshow: a key held, a new target...).
+local function knownName(name)
+    for _, k in ipairs(game.spellbook) do
+        if k:lower() == tostring(name):lower() then return k end
+    end
+end
+local function macroOf(which)
+    if type(which) == "number" then return game.macros[which] end
+    return game.macros[GetMacroIndexByName(which)]
+end
+function GetMacroSpell(which)
+    local m = macroOf(which)
+    if not m then return nil end
+    if m.shown then return spellId(m.shown) end
+    local named, cast
+    for line in m.body:gmatch("[^\n]+") do
+        local cmd, rest = line:match("^(%S+)%s*(.*)$")
+        if (cmd == "#showtooltip" or cmd == "#show") and rest ~= "" and not named then
+            named = optionParse(rest) or ""
+        elseif (cmd == "/cast" or cmd == "/use") and not cast then
+            cast = optionParse(rest) or ""
+        end
+    end
+    local spell = knownName(named or cast or "")
+    return spell and spellId(spell) or nil
+end
+function SetMacroSpell(which, spell)
+    local m = macroOf(which)
+    assert(m, "SetMacroSpell on a missing macro: " .. tostring(which))
+    assert(knownName(spell), "SetMacroSpell with a spell the character does not know: " .. tostring(spell))
+    m.shown = knownName(spell)
+    game.iconSets = (game.iconSets or 0) + 1
+end
+function game.reshow()
+    for _, m in ipairs(game.macros) do
+        m.shown = nil
+    end
+end
+-- The spell the bar shows on a macro right now, or nil (the question mark).
+function game.icon(name)
+    local id = GetMacroSpell(name)
+    for _, k in ipairs(game.spellbook) do
+        if spellId(k) == id then return k end
+    end
 end
 
 local runText
