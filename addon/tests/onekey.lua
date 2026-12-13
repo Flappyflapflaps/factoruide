@@ -111,7 +111,7 @@ newFight()
 spam(b, 8)
 check(casts() == "Shadow Word: Pain > Mind Blast", "level 10 fight: " .. casts())
 local advice = OK.Advise(shadow)
-local found
+local found, plan
 for _, a in ipairs(advice) do
     if a.text:find("presses do nothing more", 1, true) then found = true end
 end
@@ -205,15 +205,22 @@ check(advice[1].text:find("Mind Blast 8 s", 1, true), "cooldowns named: " .. adv
 -- Shield pull: the shield goes on yourself, the rest needs an enemy.
 local sb = _G[OK.ButtonName(shield)]
 local all = sb._attr.okm1
-for _, h in ipairs(OK.Build(shield).helpers) do
-    all = all .. "\n" .. h.text
-end
+plan = OK.Build(shield)
 check(all:find("/castsequence [@player] reset=target Power Word: Shield, null", 1, true), all)
 check(all:find("/cast [harm,nodead] Mind Flay", 1, true), "enemy spells keep their condition")
+-- One "/castsequence" per opener is over 255 letters here. A "/click" on a second button is not
+-- the way out (WoW Forever refuses it): the three enemy openers share one list instead.
 check(
-    sb._attr.okm1:find("/click OneKeyH" .. shield.id .. "_", 1, true),
-    "too long for one text: the opener carries on in a helper"
+    all:find("/castsequence [harm,nodead] reset=target Shadow Word: Pain, Devouring Plague, Mind Blast, null", 1, true),
+    "too long for one list per opener: the enemy openers share one: " .. all
 )
+check(#all <= 255 and not all:find("/click", 1, true) and #plan.helpers == 0, "one text, no second button")
+check(plan.packed and not plan.chained, "the plan says the top row was packed")
+found = nil
+for _, a in ipairs(OK.Advise(shield, plan)) do
+    if a.text:find("strictly in order", 1, true) then found = true end
+end
+check(found, "and the checks say what that changes")
 newFight()
 spam(sb, 9)
 check(
@@ -230,7 +237,7 @@ order.name = "Order"
 check(OK.AddTile(order, "loop", "Shadow Word: Pain") and OK.AddTile(order, "loop", "Smite"), "tiles added")
 check(OK.AddTile(order, "loop", { spell = "Mind Blast" }), "a third")
 OK.Apply()
-local plan = OK.Build(order)
+plan = OK.Build(order)
 check(plan.engine == "sequence" and plan.filler == "Mind Blast", "in order uses the game's list: " .. plan.engine)
 local ob = _G[OK.ButtonName(order)]
 check(
@@ -266,12 +273,14 @@ OK.Apply()
 plan = OK.Build(mine)
 check(plan.engine == "steps" and #plan.steps == 3, "a macro in an in-order row: one tile per press")
 local mb = _G[OK.ButtonName(mine)]
-local helperName = "OneKeyH" .. mine.id .. "_1"
-check(mb._attr.okm2:find("/click " .. helperName, 1, true), "the macro's press clicks its helper: " .. mb._attr.okm2)
 check(
-    _G[helperName]._attr.macro == "Buff me" and _G[helperName]._attr.macrotext == nil,
-    "the helper runs the macro by name"
+    mb._attr.okm2 == "/targetenemy [noharm][dead]\n/stopmacro [channeling]\n/cast Inner Fire\n/cast [harm,nodead] Smite",
+    "the macro's press holds the macro's own lines (no #showtooltip line): " .. mb._attr.okm2
 )
+check(#plan.helpers == 0 and _G["OneKeyH" .. mine.id .. "_1"] == nil, "no second button for a macro")
+for i = 1, 3 do
+    check(not mb._attr["okm" .. i]:find("/click", 1, true), "no press text asks for a /click")
+end
 game.combat = true
 newFight()
 spam(mb, 9, 2.2) -- unhurried presses: one tile each
@@ -297,8 +306,15 @@ mine.mode = "best"
 check(OK.AddTile(mine, "loop", { text = "/cast Inner Fire", title = "Typed" }), "typed lines tile")
 OK.Apply()
 plan = OK.Build(mine)
-check(plan.engine == "best" and #plan.helpers == 2, "two helpers: the macro and the typed lines")
-check(_G["OneKeyH" .. mine.id .. "_2"]._attr.macrotext == "/cast Inner Fire", "typed lines sit on their helper")
+check(plan.engine == "best" and #plan.helpers == 0, "Best available with a macro and typed lines: one text")
+check(
+    mb._attr.okm1:find(
+        "/cast [harm,nodead] Shadow Word: Pain\n/cast Inner Fire\n/cast [harm,nodead] Smite\n/cast Inner Fire",
+        1,
+        true
+    ),
+    "the macro's lines and the typed lines sit in the press, in row order: " .. mb._attr.okm1
+)
 -- The macro is deleted: the tile is skipped and the checks say so.
 DeleteMacro(GetMacroIndexByName("Buff me"))
 game.fire("UPDATE_MACROS")
@@ -333,7 +349,9 @@ check(OK.EnsureMacro(cooldowns) == "1K Cooldowns", "cooldowns macro")
 _, _, body = GetMacroInfo(GetMacroIndexByName("1K Cooldowns"))
 check(body:find("#showtooltip Mind Blast", 1, true), "its icon is the first choice: " .. body)
 
--- Long rows: the text carries on in helper buttons, every piece within 255 letters.
+-- Rows too long for one press even with the top row packed: the text carries on in helper
+-- buttons, every piece within 255 letters. WoW Forever refuses the "/click" to them, and the
+-- checks say so in red; a game that allows it casts the whole rotation.
 local long = OK.NewRotation()
 long.name, long.mode = "Long", "best"
 for i = 1, 8 do
@@ -346,13 +364,24 @@ end
 check(not OK.AddTile(long, "loop", "Smite"), "a row holds 8 tiles")
 OK.Apply()
 plan = OK.Build(long)
-check(#plan.helpers >= 2, "long rows use helpers: " .. #plan.helpers)
+check(plan.chained and #plan.helpers >= 2, "long rows use helpers: " .. #plan.helpers)
 for _, h in ipairs(plan.helpers) do
     check(#h.text <= 255, "helper text within 255 letters")
 end
+advice = OK.Advise(long, plan)
+check(
+    advice[1].tone == "bad" and advice[1].text:find("^Too long for one press"),
+    "the checks warn that the game may refuse the second button: " .. advice[1].text
+)
 game.combat = true
 newFight()
+local refused = game.refused
+spam(_G[OK.ButtonName(long)], 3)
+check(game.refused > refused and #game.log == 0, "WoW Forever: the /click is refused and nothing casts")
+game.forever = false -- a game that lets macro text press a button
+newFight()
 spam(_G[OK.ButtonName(long)], 40) -- (the stand-in refuses any text over 255 letters)
+game.forever = true
 check(#game.log >= 20, "long rotation casts: " .. #game.log)
 for i = 1, 8 do
     check(game.log[i].spell == "Opening Spell Number " .. i, "openers in order: " .. casts())
@@ -621,15 +650,31 @@ game.mods.shift = true
 check(OK.TextSpell("/cast [mod:shift] Smite; Mind Blast") == "Smite", "the choice that holds with Shift held")
 game.mods = {}
 
-CreateMacro("pain mouse", "icon", "#showtooltip\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain", true)
+-- Nick's four macros, letter for letter (read from his macro file on 2026-12-13).
+CreateMacro(
+    "pain mouse",
+    "icon",
+    "#showtooltip Shadow Word: Pain\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain",
+    true
+)
 CreateMacro(
     "Plaugue mouse",
     "icon",
-    "#showtooltip Devouring Plague\n/cast [@mouseover,harm,nodead][] Devouring Plague",
+    "#showtooltip Devouring Plague(Rank 6)\n/cast [@mouseover,harm,nodead][] Devouring Plague(Rank 6)",
     true
 )
-CreateMacro("Mind mouse", "icon", "/cast [@mouseover,harm,nodead][] Mind Blast", true)
-CreateMacro("Mind Flay", "icon", "#showtooltip\n/cast Mind Flay", true)
+CreateMacro(
+    "Mind mouse",
+    "icon",
+    "#showtooltip Mind Blast(Rank 9)\n/cast [@mouseover,harm,nodead][] Mind Blast(Rank 9)",
+    true
+)
+CreateMacro(
+    "Mind Flay",
+    "icon",
+    "#showtooltip Mind Flay\n/stopmacro [channeling][noharm][dead]\n/cast [nochanneling] Mind Flay",
+    true
+)
 -- As version 0.2.0 saved it.
 db.nextId = db.nextId + 1
 local nick = {
@@ -831,6 +876,303 @@ game.reshow()
 game.tick()
 check(not OK.LiveIcon() and game.iconSets == sets, "refused by the game once: OneKey stops asking")
 OK.iconRefused = nil
+
+-- ---------------------------------------------------------------------------------------------
+-- Second report from the game (0.2.1 on WoW Forever, 2026-12-13): "I'm spamming the button but
+-- it doesn't actually cast on anyone". The rotation's macro on the bar holds "/click
+-- OneKeyButtonN", and the game no longer lets a macro press a button that casts. So nothing a
+-- press runs may go through "/click": the key bound to the bar button is pointed straight at the
+-- rotation's button, the bar button presses it on a mouse click, and a macro in a tile is
+-- written into the press (or run by name), never through a second button.
+-- ---------------------------------------------------------------------------------------------
+game.combat = false
+game.leaveCombat()
+game.fightState()
+game.mouseover, game.mods = "none", {}
+-- As on Nick's PC: Dominos, the macro on Dominos' button for slot 135 (the game's own frame
+-- MultiBar5Button3, taken over), bound to 1 and to mouse button 5; "pick the nearest enemy" on.
+_G.Dominos = {}
+nick.autoTarget = true
+OK.Apply()
+game.barButton("MultiBar5Button3", 135, "MULTIACTIONBAR5BUTTON3")
+game.barButton("DominosActionButton18", 18, "CLICK DominosActionButton18:HOTKEY")
+game.bindings["MULTIACTIONBAR5BUTTON3"] = { "1", "BUTTON5" }
+game.slots[135] = "1K Nick shadow"
+local nickButton = OK.ButtonName(nick)
+-- As 0.2.1 had it: the key runs the macro in the slot, and the game refuses its "/click".
+newFight()
+local refusedBefore = game.refused
+game.pressKey("BUTTON5")
+check(game.refused == refusedBefore + 1 and #game.log == 0, "the bar macro alone casts nothing on WoW Forever")
+-- The game says a bar slot changed: OneKey finds its macro there and takes the key.
+game.fire("ACTIONBAR_SLOT_CHANGED", 135)
+game.runTimers()
+local over = game.overrides.BUTTON5
+check(
+    over and over.target == nickButton and over.priority == true,
+    "the key bound to the bar button goes to the rotation"
+)
+check(game.overrides["1"] and game.overrides["1"].target == nickButton, "and so does its second key")
+local bar17 = _G.MultiBar5Button3
+check(
+    bar17._attr.type == "click" and bar17._attr.clickbutton == nb,
+    "the bar button presses the rotation on a mouse click"
+)
+check(_G.DominosActionButton18._attr.type == "action", "another bar button is left alone")
+local wire = OK.Wiring(nick)
+check(
+    table.concat(wire.keys, " ") == "1 BUTTON5" and wire.bars[1] == "MultiBar5Button3",
+    "OneKey knows how it is reached"
+)
+for i = 1, nb._attr.okcount do
+    local stepText = nb._attr["okm" .. i]
+    check(not stepText:find("/click", 1, true) and #stepText <= 255, "press " .. i .. " needs no second button")
+end
+check(
+    nb._attr.okm1
+        == "/targetenemy [noharm][dead]\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain",
+    "first press: his Pain macro's own line: " .. nb._attr.okm1
+)
+check(
+    nb._attr.okm4
+        == "/targetenemy [noharm][dead]\n/stopmacro [channeling]\n"
+            .. "/stopmacro [channeling][noharm][dead]\n/cast [nochanneling] Mind Flay",
+    "fourth press: his Mind Flay macro's own lines: " .. nb._attr.okm4
+)
+check(#OK.Build(nick).helpers == 0, "a rotation of macros has no helper buttons")
+-- The fight Nick described: spamming the key now casts his four macros in turn.
+game.combat = true
+newFight()
+game.fightState()
+local presses0, followed0 = OK.PressStats(nick)
+local function key(gap)
+    game.pressKey("BUTTON5")
+    game.now = game.now + gap
+end
+key(1.6)
+key(1.6)
+key(1.6)
+key(1)
+check(
+    casts() == "Shadow Word: Pain > Devouring Plague > Mind Blast > Mind Flay" and game.refused == refusedBefore + 1,
+    "the key casts the macros in turn, nothing refused: " .. casts()
+)
+check(icon() == "Shadow Word: Pain", "and the bar shows the spell that comes next: " .. tostring(icon()))
+game.now = game.now + 2.5
+game.clickBar("MultiBar5Button3")
+check(casts():find("Mind Flay > Shadow Word: Pain$"), "a mouse click on the bar button casts too: " .. casts())
+local presses, followed = OK.PressStats(nick)
+check(
+    presses == presses0 + 5 and followed == followed0 + 5,
+    "presses and casts are counted: " .. presses .. ", " .. followed
+)
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if
+        a.first
+        and a.tone == "good"
+        and a.text:find("On your bar. Keys 1, BUTTON5 press this rotation directly", 1, true)
+    then
+        found = a
+    end
+end
+check(
+    found
+        and found.text:find(
+            presses .. " presses arrived since you logged in, " .. followed .. " followed by a cast",
+            1,
+            true
+        ),
+    "the checks say how it is reached, and that presses arrive and cast"
+)
+-- In a fight the game locks keys and bar buttons: a change waits for the end of the fight.
+local calls = game.bindingCalls
+game.slots[135] = nil
+game.fire("ACTIONBAR_SLOT_CHANGED", 135)
+game.runTimers()
+check(game.bindingCalls == calls and game.overrides.BUTTON5 ~= nil, "nothing is touched in combat")
+game.combat = false
+game.leaveCombat()
+game.fightState()
+game.fire("PLAYER_REGEN_ENABLED")
+check(game.overrides.BUTTON5 == nil, "the macro left the bar: the key is given back")
+check(
+    bar17._attr.type == "action" and bar17._attr.clickbutton == nil,
+    "and the bar button is a plain action button again"
+)
+found = nil
+for _, a in ipairs(OK.Advise(nick)) do
+    if a.first and a.tone == "warn" and a.text:find("not on a bar OneKey can see", 1, true) then found = true end
+end
+check(found, "the checks say the macro is on no bar")
+-- Back on the bar, on a second button too; what the game repeats is not sent again.
+game.slots[135], game.slots[18] = "1K Nick shadow", "1K Nick shadow"
+game.fire("ACTIONBAR_SLOT_CHANGED", 0)
+game.runTimers()
+check(game.overrides.BUTTON5 and _G.DominosActionButton18._attr.type == "click", "both bar buttons, one key")
+calls = game.bindingCalls
+game.fire("UPDATE_BINDINGS")
+game.fire("ACTIONBAR_SLOT_CHANGED", 3)
+game.runTimers()
+check(game.bindingCalls == calls, "nothing changed: nothing is sent to the game")
+game.bindings["CLICK DominosActionButton18:HOTKEY"] = { "SHIFT-2", "F" }
+game.fire("UPDATE_BINDINGS")
+game.runTimers()
+check(game.overrides["SHIFT-2"] and game.overrides.F and game.overrides.BUTTON5, "a newly bound key is taken at once")
+game.slots[18] = nil
+game.bindings["CLICK DominosActionButton18:HOTKEY"] = nil
+game.fire("ACTIONBAR_SLOT_CHANGED", 18)
+game.runTimers()
+check(game.overrides.F == nil and _G.DominosActionButton18._attr.type == "action", "the second place given up")
+-- A game without the slot's text: the macro is found by its number in the slot.
+local keepText = GetActionText
+GetActionText = nil
+game.slots[18] = "1K Nick shadow"
+game.bindings["CLICK DominosActionButton18:HOTKEY"] = { "F" }
+game.fire("ACTIONBAR_SLOT_CHANGED", 18)
+game.runTimers()
+check(game.overrides.F and game.overrides.F.target == nickButton, "found by the macro's number")
+game.slots[18] = "pain mouse"
+game.fire("ACTIONBAR_SLOT_CHANGED", 18)
+game.runTimers()
+check(
+    game.overrides.F == nil and _G.DominosActionButton18._attr.type == "action",
+    "another macro in the slot is not ours"
+)
+GetActionText = keepText
+game.slots[18] = nil
+game.bindings["CLICK DominosActionButton18:HOTKEY"] = nil
+-- A key of the rotation's own, for a bar OneKey cannot see.
+SlashCmdList.ONEKEY("key f9 nick shadow")
+check(nick.key == "F9" and game.overrides.F9.target == nickButton, "/onekey key gives the rotation a key")
+SlashCmdList.ONEKEY("key none nick shadow")
+check(nick.key == nil and game.overrides.F9 == nil and game.overrides.BUTTON5, "and takes it away again")
+-- With Dominos loaded the game's own hidden buttons are not looked at; without it they are.
+local blizz = CreateFrame("CheckButton", "ActionButton3", UIParent, "ActionBarButtonTemplate")
+blizz:SetAttribute("type", "action")
+blizz.action = 3
+game.bindings.ACTIONBUTTON3 = { "3" }
+game.slots[3] = "1K Nick shadow"
+game.fire("ACTIONBAR_SLOT_CHANGED", 3)
+game.runTimers()
+check(
+    game.overrides["3"] == nil and blizz._attr.type == "action",
+    "Dominos loaded: the game's hidden button is ignored"
+)
+_G.Dominos = nil
+game.slots[135] = nil
+game.fire("ACTIONBAR_SLOT_CHANGED", 3)
+game.runTimers()
+check(game.overrides["3"] and game.overrides["3"].target == nickButton, "the game's own bar: its key is taken")
+check(blizz._attr.type == "click" and game.overrides.BUTTON5 == nil, "and its button presses the rotation")
+game.slots[3] = nil
+_G.Dominos = {}
+game.slots[135] = "1K Nick shadow"
+game.fire("ACTIONBAR_SLOT_CHANGED", 0)
+game.runTimers()
+
+-- The other way of running a macro tile: by its name, on the rotation's own button (no text).
+db.byName = true
+OK.Apply()
+check(
+    nb._attr.okn1 == "pain mouse" and nb._attr.okm1 == "" and nb._attr.okn4 == "Mind Flay",
+    "by name: the press names the macro"
+)
+game.combat = true
+newFight()
+game.fightState()
+key(1.6)
+check(nb._attr.macro == "pain mouse" and nb._attr.macrotext == nil, "the button runs the macro itself")
+key(1.6)
+key(1.6)
+key(1)
+key(1) -- Mind Flay is channelling: the press runs nothing and keeps the turn
+check(nb._attr.macro == nil and nb._attr.macrotext == "" and game.clipped == 0, "by name: a channel is not cut short")
+check(casts() == "Shadow Word: Pain > Devouring Plague > Mind Blast > Mind Flay", "by name casts the same: " .. casts())
+game.mods.alt = true
+game.now = game.now + 3
+key(1.6)
+check(nb._attr.macro == nil and casts():find("Shoot$"), "the held key still gives the wand: " .. casts())
+game.mods = {}
+game.combat = false
+game.leaveCombat()
+game.fightState()
+game.fire("PLAYER_REGEN_ENABLED")
+db.byName = nil
+OK.Apply()
+check(nb._attr.okn1 == nil and nb._attr.okm1:find("Shadow Word: Pain", 1, true), "written-out lines again")
+-- A macro too long to write out behind the lines in front of it is run by name by itself.
+CreateMacro("Long one", "icon", "#showtooltip\n" .. string.rep("/startattack\n", 17) .. "/cast Smite", true)
+local longOne = OK.NewRotation()
+longOne.name = "Long one"
+check(
+    OK.AddTile(longOne, "loop", { macro = "Long one" }) and OK.AddTile(longOne, "loop", { macro = "Mind mouse" }),
+    "tiles"
+)
+OK.Apply()
+plan = OK.Build(longOne)
+check(plan.names[1] == "Long one" and plan.steps[1] == "" and plan.names[2] == nil, "a long macro runs by name")
+check(not plan.chained and #plan.helpers == 0, "still no second button")
+local lb = _G[OK.ButtonName(longOne)]
+game.combat = true
+newFight()
+game.press(lb)
+game.now = game.now + 2.1
+game.press(lb)
+check(casts() == "Smite > Mind Blast", "the long macro, then the next: " .. casts())
+-- Presses that arrive and never cast: the checks offer the other way, one press to switch.
+game.setTarget("none")
+game.now = game.now + 100
+for _ = 1, 5 do
+    game.press(lb)
+    game.now = game.now + 2
+end
+found = nil
+for _, a in ipairs(OK.Advise(longOne)) do
+    if a.fixLabel == "Try other way" then found = a end
+end
+check(found == nil, "casts were seen earlier: no alarm")
+game.combat = false
+game.leaveCombat()
+game.fightState()
+OK.DeleteRotation(longOne)
+local quietOne = OK.NewRotation()
+quietOne.name = "Quiet one"
+OK.AddTile(quietOne, "loop", { macro = "Mind mouse" })
+OK.AddTile(quietOne, "loop", { macro = "pain mouse" })
+OK.Apply()
+local qb = _G[OK.ButtonName(quietOne)]
+for _ = 1, 5 do
+    game.press(qb)
+    game.now = game.now + 2
+end
+for _, a in ipairs(OK.Advise(quietOne)) do
+    if a.fixLabel == "Try other way" then found = a end
+end
+check(
+    found and found.first and found.text:find("5 presses arrived and no spell followed", 1, true),
+    "five presses, no cast: said"
+)
+found.fix()
+check(db.byName == true, "one press switches to running macros by name")
+check(OK.PressStats(quietOne) == 0, "and the count starts again")
+OK.Apply()
+check(qb._attr.okn1 == "Mind mouse", "and the rotation follows")
+db.byName = nil
+OK.DeleteRotation(quietOne)
+-- The window shows how the rotation is reached before the tips.
+SlashCmdList.ONEKEY("")
+selectRot(nick)
+check(OK.Selected() == nick, "the rotation open in the window")
+check(
+    ui.checks[1].text:GetText():find("press this rotation directly", 1, true),
+    "first line of the checks: " .. ui.checks[1].text:GetText()
+)
+SlashCmdList.ONEKEY("key f10")
+check(nick.key == "F10" and game.overrides.F10, "/onekey key without a name: the rotation open in the window")
+SlashCmdList.ONEKEY("key none")
+SlashCmdList.ONEKEY("")
+check(not OneKeyEditor:IsShown() and nick.key == nil, "window closed again")
 
 -- Ready-made rotations are added once: a deleted one stays deleted after a reload.
 OK.DeleteRotation(cooldowns)

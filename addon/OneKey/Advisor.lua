@@ -69,8 +69,8 @@ end
 function OK.Advise(rot, plan)
     plan = plan or OK.Build(rot)
     local out = {}
-    local function add(tone, text, fixLabel, fix)
-        out[#out + 1] = { tone = tone, text = text, fixLabel = fixLabel, fix = fix }
+    local function add(tone, text, fixLabel, fix, first)
+        out[#out + 1] = { tone = tone, text = text, fixLabel = fixLabel, fix = fix, first = first or nil }
     end
 
     if plan.engine == "empty" and #plan.skipped == 0 then
@@ -232,9 +232,118 @@ function OK.Advise(rot, plan)
         add("info", rot.mod .. " (held key): not in your spellbook yet.")
     end
 
-    if not (rot.macro and GetMacroIndexByName(rot.macro) > 0) then
+    local quiet = #out == 0
+    OK.AdviseReach(rot, plan, add)
+    if quiet and #out == 0 then add("good", "No problems found.") end
+    return out
+end
+
+-- A key as the game writes it ("Mouse Button 5" for BUTTON5), else as it is.
+local function KeyName(key)
+    if GetBindingText then
+        local ok, text = pcall(GetBindingText, key)
+        if ok and type(text) == "string" and text ~= "" then return text end
+    end
+    return key
+end
+
+--- How the rotation is reached (its key, its place on a bar) and whether presses arrive and cast.
+--- The lines about that carry first = true: the window shows them before the tips.
+function OK.AdviseReach(rot, plan, add)
+    -- A text too long for one press, even with the top row packed into one list.
+    if plan.chained then
+        add(
+            "bad",
+            "Too long for one press: the end of it runs through a second hidden button, which WoW Forever "
+                .. "may refuse (those spells then never cast). Take a square out, or use shorter rows."
+        )
+    elseif plan.packed then
+        add(
+            "info",
+            "The top row is long, so it is cast strictly in order: a spell that is not ready holds back "
+                .. "the ones after it (the second row still casts meanwhile)."
+        )
+    end
+
+    local wire = OK.Wiring(rot)
+    local presses, casts = OK.PressStats(rot)
+    local seen = " No press has arrived yet since you logged in."
+    if presses > 0 then
+        seen = " "
+            .. presses
+            .. (presses == 1 and " press" or " presses")
+            .. " arrived since you logged in, "
+            .. casts
+            .. " followed by a cast."
+    end
+    if #wire.keys > 0 then
+        local names = {}
+        for i, key in ipairs(wire.keys) do
+            names[i] = KeyName(key)
+        end
+        add(
+            "good",
+            (#wire.bars > 0 and "On your bar. " or "")
+                .. (#names > 1 and "Keys " or "Key ")
+                .. table.concat(names, ", ")
+                .. (#names > 1 and " press" or " presses")
+                .. " this rotation directly."
+                .. seen,
+            nil,
+            nil,
+            true
+        )
+    elseif #wire.bars > 0 then
+        add(
+            "warn",
+            "On your bar, but that bar button has no key yet: bind one as usual (Dominos: /kb). "
+                .. "A mouse click on it works."
+                .. (presses > 0 and seen or ""),
+            nil,
+            nil,
+            true
+        )
+    elseif rot.macro and GetMacroIndexByName(rot.macro) > 0 then
+        add(
+            "warn",
+            "Its macro is not on a bar OneKey can see (the game's bars, Dominos). Drag it onto one, "
+                .. "or give the rotation a key of its own: type /onekey key F (any key).",
+            nil,
+            nil,
+            true
+        )
+    else
         add("info", 'Not on a bar yet: press "Put it on my bar", then click a bar slot.')
     end
-    if #out == 0 then add("good", "No problems found.") end
-    return out
+
+    -- Presses arrive and nothing ever casts: offer the other way of running the player's macros.
+    if presses >= 5 and casts == 0 then
+        local macros = false
+        for _, tile in ipairs(plan.main) do
+            if tile.macro then macros = true end
+        end
+        if macros and #plan.once == 0 and (plan.engine == "steps" or plan.engine == "single") then
+            add(
+                "warn",
+                presses
+                    .. " presses arrived and no spell followed. If an enemy was in range, let the game run your macros "
+                    .. (OK.db.byName and "as written-out lines again." or "by their names instead."),
+                "Try other way",
+                function()
+                    OK.db.byName = not OK.db.byName or nil
+                    OK.ResetStats(rot)
+                end,
+                true
+            )
+        else
+            add(
+                "warn",
+                presses
+                    .. " presses arrived and no spell followed. With an enemy in range, that is the game refusing the press.",
+                nil,
+                nil,
+                true
+            )
+        end
+    end
 end
