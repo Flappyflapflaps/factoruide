@@ -88,12 +88,21 @@ completely and start it again (a reload is not enough the first time: the window
 ## Commands
 
 - `/onekey` or `/1k`: open or close the window.
+- `/onekey macros`: write your class's macro sheet and put its rotation on your key (`/onekey macros undo`
+  puts everything back).
 - `/onekey reset`: start every rotation again from its first square (out of combat).
 - `/onekey key F`: give the rotation open in the window its own key (`/onekey key F shadow levelling`
   names it; `/onekey key none` takes the key away).
 
 ## Changes
 
+- **0.4.0**: the level 60 Shadow sheet is built in. Two new ready-made rotations: **Shadow Solo 60**
+  (Shadow Word: Pain, then six Mind Flays; Alt = wand) and **Shadow Raid 60** (Mind Blast, Mind Flay,
+  Mind Flay; Pain, Plague, Death and Embrace by hand; never picks a target). A priest of level 40 or more
+  gets the sheet's 21 macros written by OneKey a few seconds after logging in (once per character, never
+  in combat): macros of the same name get the new text, missing ones are made, the heals drop Shadowform
+  first. Shadow Solo 60 then takes the bar slots where Shadow levelling's macro sat, so the same keys
+  press it. `/onekey macros` does it again; `/onekey macros undo` puts your old texts and bar back.
 - **0.3.2**: the rotation's first spell is loaded on its button before you press, so a press casts
   even if the part that picks each press does not run. The game's red error text and "not ready"
   voice are back on (once) while OneKey is being tested on WoW Forever, because they say why a press

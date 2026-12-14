@@ -298,6 +298,8 @@ end
 function print() end
 function UnitClass() return "Priest", "PRIEST" end
 function UnitName() return "Rottíng" end
+function UnitLevel() return game.level or 10 end
+function GetRealmName() return "Christ" end
 date = os.date
 -- The game's error handler, which an addon may wrap.
 local errorHandler = function(msg) game.shownErrors = (game.shownErrors or 0) + 1 end
@@ -412,6 +414,7 @@ end
 
 -- Macros
 MAX_CHARACTER_MACROS = 18
+MAX_ACCOUNT_MACROS = 120
 function GetNumMacros()
     local g, c = 0, 0
     for _, m in ipairs(game.macros) do
@@ -449,6 +452,16 @@ function GetCursorInfo()
     if game.cursor then return unpack(game.cursor) end
 end
 function ClearCursor() game.cursor = nil end
+-- Drops what the cursor holds into an action slot; what was there comes onto the cursor.
+function PlaceAction(slot)
+    assert(not game.combat, "PlaceAction in combat")
+    local c, old = game.cursor, game.slots[slot]
+    if c and c[1] == "macro" then
+        game.slots[slot] = (GetMacroInfo(c[2]))
+        game.cursor = old and { "macro", GetMacroIndexByName(old) } or nil
+        game.fire("ACTIONBAR_SLOT_CHANGED", slot)
+    end
+end
 
 -- ---------------------------------------------------------------------------------------------
 -- Macro conditions, as the game's SecureCmdOptionParse reads them (the few OneKey writes)
