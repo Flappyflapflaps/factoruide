@@ -94,6 +94,10 @@ completely and start it again (a reload is not enough the first time: the window
 
 ## Changes
 
+- **0.3.2**: the rotation's first spell is loaded on its button before you press, so a press casts
+  even if the part that picks each press does not run. The game's red error text and "not ready"
+  voice are back on (once) while OneKey is being tested on WoW Forever, because they say why a press
+  did not cast; the tick box in the window hides them again.
 - **0.3.1**: OneKey keeps a record of the last ten times you played in its saved file: for each
   rotation, which keys and bar button reach it, how many presses arrived, how many casts followed and
   which spells, plus anything the game refused or any OneKey error. Nothing changes on screen; it lets

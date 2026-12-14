@@ -166,6 +166,15 @@ game.press(b)
 check(casts(mark) == "Shoot", "Alt = wand: " .. casts(mark))
 game.mods.alt = false
 
+-- 0.3.2: a save that hid the game's red text and voice gets them back once, while OneKey is
+-- being proved on WoW Forever (they say why a press did not cast).
+check(db.quiet == false and db.loudWhileTesting == true, "red text and voice back on for testing")
+OK.InitDB()
+check(db.quiet == false, "and only once: the tick box decides after that")
+db.quiet = true
+OK.InitDB()
+check(db.quiet == true, "hidden again by the player: stays hidden")
+
 -- The quiet setting: the voice goes off for the press and comes back.
 local seen
 local oldSet = C_CVar.SetCVar
@@ -1001,6 +1010,7 @@ check(
     presses == presses0 + 5 and followed == followed0 + 5,
     "presses and casts are counted: " .. presses .. ", " .. followed
 )
+
 found = nil
 for _, a in ipairs(OK.Advise(nick)) do
     if
@@ -1020,6 +1030,21 @@ check(
         ),
     "the checks say how it is reached, and that presses arrive and cast"
 )
+
+-- 0.3.2: the first press is on the button before any press, so a press casts even should the
+-- snippet that picks each press never run.
+do
+    game.combat = false
+    OK.Apply()
+    check(nb._attr.macro == nil and nb._attr.macrotext == nb._attr.okm1, "first press loaded on the button")
+    newFight()
+    game.noSnippets = true
+    game.pressKey("BUTTON5")
+    game.noSnippets = nil
+    check(casts() == "Shadow Word: Pain", "no snippet: the key still casts the first press: " .. casts())
+    game.combat = true
+    game.fightState()
+end
 -- In a fight the game locks keys and bar buttons: a change waits for the end of the fight.
 local calls = game.bindingCalls
 game.slots[135] = nil

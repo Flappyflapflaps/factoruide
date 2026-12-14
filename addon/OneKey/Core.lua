@@ -30,7 +30,7 @@
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.3.1"
+OK.VERSION = "0.3.2"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -158,7 +158,13 @@ function OK.InitDB()
     db.rotations = db.rotations or {}
     db.nextId = db.nextId or 0
     db.modifier = db.modifier or "alt"
-    if db.quiet == nil then db.quiet = true end
+    -- While OneKey is being proved on WoW Forever, the game's red text and voice stay on: they
+    -- say why a press did not cast. Turned off once for a save that had them hidden (0.3.2);
+    -- the tick box in the window still hides them again.
+    if not db.loudWhileTesting then
+        db.quiet = false
+        db.loudWhileTesting = true
+    end
     for _, rot in ipairs(db.rotations) do
         Upgrade(rot)
     end
@@ -949,6 +955,18 @@ local function SetHelper(name, entry)
     b:SetAttribute("macrotext", entry and entry.text or "")
 end
 
+-- What the button casts with no snippet run: the plan's first press.
+local function Preload(b, plan)
+    local name = plan.names[1]
+    if name then
+        b:SetAttribute("macrotext", nil)
+        b:SetAttribute("macro", name)
+    else
+        b:SetAttribute("macro", nil)
+        b:SetAttribute("macrotext", plan.steps[1] or "")
+    end
+end
+
 local function ApplyButton(rot, plan)
     local b = Button(rot)
     local old = b:GetAttribute("okcount") or 0
@@ -963,6 +981,9 @@ local function ApplyButton(rot, plan)
     b:SetAttribute("okmodtext", plan.modText)
     b:SetAttribute("okalive", plan.free and ALIVE_FREE or ALIVE)
     b:SetAttribute("step", 1)
+    -- The first press is loaded on the button already, so it casts even if the snippet that
+    -- picks each press never runs (the snippet sets the same thing again when it does).
+    Preload(b, plan)
     plans[rot.id] = plan
     local oldHelpers = b.okHelpers or 0
     for i = 1, math.max(oldHelpers, #plan.helpers) do
@@ -975,6 +996,8 @@ end
 local function EmptyButton(id, b)
     plans[id] = nil
     b:SetAttribute("okcount", 0)
+    b:SetAttribute("macro", nil)
+    b:SetAttribute("macrotext", "")
     b:SetAttribute("okmod", nil)
     b:SetAttribute("okmodtext", nil)
     for i = 1, b.okHelpers or 0 do
