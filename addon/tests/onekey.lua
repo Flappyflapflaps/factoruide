@@ -72,7 +72,14 @@ OneKeyDB = {
         },
     },
     nextId = 3,
-    seen = { ["priest-shadow"] = true, ["priest-shield"] = true, ["priest-low"] = true },
+    -- (the level 60 rotations of 0.4.0 are tested on their own, near the end)
+    seen = {
+        ["priest-shadow"] = true,
+        ["priest-shield"] = true,
+        ["priest-low"] = true,
+        ["priest-shadow-solo60"] = true,
+        ["priest-shadow-raid60"] = true,
+    },
     modifier = "alt",
     quiet = true,
 }
@@ -1243,6 +1250,146 @@ check(#db.rotations == n, "deleted ready-made rotation not added back")
 -- A new character gets all four.
 OneKeyDB = nil
 OK.InitDB()
-check(#OneKeyDB.rotations == 4 and OneKeyDB.rotations[4].name == "Cooldowns", "four ready-made priest rotations")
+check(#OneKeyDB.rotations == 6 and OneKeyDB.rotations[4].name == "Cooldowns", "six ready-made priest rotations")
+
+-- ---------------------------------------------------------------------------------------------
+-- 0.4.0: the level 60 Shadow sheet built in. Two ready-made rotations, and OneKey writes the
+-- sheet's macros itself (once per character from level 40, or /onekey macros), then puts Shadow
+-- Solo 60 where the old rotation's macro sat, so keys 1 and mouse 5 press it. /onekey macros undo
+-- puts everything back.
+-- ---------------------------------------------------------------------------------------------
+do
+    db = OneKeyDB
+    local solo, raid = db.rotations[5], db.rotations[6]
+    check(
+        solo.name == "Shadow Solo 60"
+            and #solo.start == 0
+            and #solo.loop == 7
+            and solo.loop[1].spell == "Shadow Word: Pain"
+            and solo.loop[7].spell == "Mind Flay"
+            and solo.mod == "Shoot"
+            and solo.autoTarget == true,
+        "Shadow Solo 60: Pain then six Flays, Alt = wand"
+    )
+    check(
+        raid.name == "Shadow Raid 60"
+            and table.concat({ raid.loop[1].spell, raid.loop[2].spell, raid.loop[3].spell }, ", ") == "Mind Blast, Mind Flay, Mind Flay"
+            and raid.autoTarget == false,
+        "Shadow Raid 60: Blast, Flay, Flay, never picks a target"
+    )
+    for _, m in ipairs(OK.SHEETS.PRIEST.macros) do
+        check(#m[1] <= 16 and #m[2] <= 255, "sheet macro fits the game: " .. m[1] .. " " .. #m[2])
+    end
+    check(#OK.SHEETS.PRIEST.macros == 21, "21 macros on the sheet")
+
+    -- Nick's character as it is: his own macros (old texts), the old rotation's macro on slot 135.
+    game.combat = false
+    game.leaveCombat()
+    game.slots = {}
+    game.overrides = {}
+    game.macros = {}
+    CreateMacro(
+        "pain mouse",
+        134400,
+        "#showtooltip Shadow Word: Pain\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain",
+        true
+    )
+    CreateMacro(
+        "Mind Flay",
+        134400,
+        "#showtooltip Mind Flay\n/stopmacro [channeling][noharm][dead]\n/cast [nochanneling] Mind Flay",
+        true
+    )
+    CreateMacro("Rezo ", 135943, "#showtooltip\n/cast Prayer of Healing", true)
+    CreateMacro("FF Fishing Cast", 134400, "/cast Fishing", true)
+    CreateMacro("Decursive", "q", "/script DecursiveRootTable.Dcr:Println('No spell available')", false)
+    OK.Apply()
+    local old = db.rotations[1]
+    check(old.name == "Shadow levelling" and OK.EnsureMacro(old) == "1K Shadow levell", "the old rotation's macro")
+    game.slots[135] = "1K Shadow levell"
+    game.fire("ACTIONBAR_SLOT_CHANGED", 135)
+    game.runTimers()
+    check(game.overrides["1"].target == OK.ButtonName(old), "key 1 presses the old rotation before")
+
+    -- Below level 40: nothing written by itself.
+    game.fire("PLAYER_LOGIN")
+    game.runTimers()
+    game.runTimers()
+    check(GetMacroIndexByName("VE mouse") == 0, "a low level priest: macros left alone")
+
+    -- Level 60, logging in: done once by itself, a few seconds later.
+    game.level = 60
+    game.fire("PLAYER_LOGIN")
+    game.runTimers()
+    game.runTimers()
+    local function body(name)
+        local i = GetMacroIndexByName(name)
+        return i > 0 and select(3, GetMacroInfo(i)) or nil
+    end
+    check(
+        body("pain mouse")
+            == "#showtooltip\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][harm,nodead] Shadow Word: Pain",
+        "his macro gets the sheet's text: " .. tostring(body("pain mouse"))
+    )
+    check(game.macros[GetMacroIndexByName("pain mouse")].icon == 134400, "and keeps its picture")
+    check(body("Rezo "):find("/cancelaura Shadowform", 1, true), "a heal drops Shadowform first")
+    check(body("VE mouse") and body("Wand") and body("Dispel"), "missing macros are made")
+    check(body("Decursive"):find("DecursiveRootTable", 1, true), "the Decursive addon's own macro is left alone")
+    check(body("FF Fishing Cast") == "/cast Fishing", "a macro not on the sheet is left alone")
+    local _, perChar = GetNumMacros()
+    check(perChar <= 18, "the character's macro list never overflows: " .. perChar)
+    check(game.slots[135] == "1K Shadow Solo 6" and game.cursor == nil, "slot 135 now holds Shadow Solo 60")
+    check(GetMacroIndexByName("1K Shadow levell") > 0, "the old macro stays in the list")
+    game.runTimers()
+    local solo = db.rotations[5]
+    check(
+        game.overrides["1"].target == OK.ButtonName(solo) and game.overrides.BUTTON5.target == OK.ButtonName(solo),
+        "keys 1 and mouse 5 now press Shadow Solo 60"
+    )
+    -- Pressing 1 in a fight: Pain, then Mind Flay.
+    game.learn("Mind Flay", "Devouring Plague", "Vampiric Embrace")
+    OK.Apply()
+    game.combat = true
+    newFight()
+    game.fightState()
+    game.pressKey("1")
+    game.now = game.now + 1.6
+    game.pressKey("1")
+    check(casts() == "Shadow Word: Pain > Mind Flay", "key 1: Pain, then Mind Flay: " .. casts())
+    game.combat = false
+    game.leaveCombat()
+    game.fightState()
+
+    -- Once only: the player's later changes are not written over at the next login.
+    local i = GetMacroIndexByName("pain mouse")
+    EditMacro(i, "pain mouse", 134400, "/cast Shadow Word: Pain")
+    game.fire("PLAYER_LOGIN")
+    game.runTimers()
+    game.runTimers()
+    check(body("pain mouse") == "/cast Shadow Word: Pain", "not written again by itself")
+
+    -- In combat it waits for the end of the fight.
+    db.sheetDone = nil
+    game.combat = true
+    check(OK.AutoSheet() == false and body("pain mouse") == "/cast Shadow Word: Pain", "nothing in combat")
+    game.combat = false
+    game.fire("PLAYER_REGEN_ENABLED")
+    check(body("pain mouse"):find("[harm,nodead] Shadow Word: Pain", 1, true), "done when the fight ends")
+
+    -- Undo: his texts back, the macros it made gone, the old macro back on the bar.
+    SlashCmdList.ONEKEY("macros undo")
+    check(
+        body("pain mouse") == "#showtooltip Shadow Word: Pain\n/cast [@mouseover,harm,nodead][] Shadow Word: Pain",
+        "undo: his own text back (the first one): " .. tostring(body("pain mouse"))
+    )
+    check(GetMacroIndexByName("VE mouse") == 0 and GetMacroIndexByName("Dispel") == 0, "undo: made macros removed")
+    check(game.slots[135] == "1K Shadow levell" and game.cursor == nil, "undo: the old macro back on the bar")
+    game.fire("PLAYER_LOGIN")
+    game.runTimers()
+    game.runTimers()
+    check(GetMacroIndexByName("VE mouse") == 0, "undone: not written again by itself")
+    SlashCmdList.ONEKEY("macros")
+    check(GetMacroIndexByName("VE mouse") > 0 and game.slots[135] == "1K Shadow Solo 6", "/onekey macros: again")
+end
 
 io.write("OneKey: " .. checks .. " checks passed\n")

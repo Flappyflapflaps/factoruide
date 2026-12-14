@@ -40,6 +40,127 @@ OK.READY = {
             loop = { "Mind Blast", "Devouring Plague", "Vampiric Embrace" },
             mod = "Shoot",
         },
+        -- Level 60, from the Shadow sheet (2026-12-14): spells straight in order, no openers, so a
+        -- spell still cooling down never holds the rest up.
+        {
+            key = "priest-shadow-solo60",
+            name = "Shadow Solo 60",
+            note = "Pain, then six Mind Flays. Open with Mind Blast yourself; Plague by hand on tough ones. Alt: wand.",
+            start = {},
+            loop = {
+                "Shadow Word: Pain",
+                "Mind Flay",
+                "Mind Flay",
+                "Mind Flay",
+                "Mind Flay",
+                "Mind Flay",
+                "Mind Flay",
+            },
+            mod = "Shoot",
+        },
+        {
+            key = "priest-shadow-raid60",
+            name = "Shadow Raid 60",
+            note = "Mind Blast, Flay, Flay. Pain, Plague, Death and Embrace by hand. Never picks a target.",
+            start = {},
+            loop = { "Mind Blast", "Mind Flay", "Mind Flay" },
+            mod = "Shoot",
+            autoTarget = false,
+        },
+    },
+}
+
+-- Macro sheets: written into the player's macros by OneKey (see Setup.lua), so nothing has to be
+-- pasted. A macro of the same name gets the new text (the old text is kept to put back); a missing
+-- one is made. Every text is under the game's 255 letters (the tests check).
+--   minLevel   written by itself once per character from this level; /onekey macros any time.
+--   rotation   the ready-made rotation the sheet's key goes to,
+--   replaces   on the bar slots that hold this rotation's macro (keys 1 and mouse 5 follow).
+OK.SHEETS = {
+    PRIEST = {
+        name = "Shadow 60",
+        minLevel = 40,
+        rotation = "Shadow Solo 60",
+        replaces = "Shadow levelling",
+        macros = {
+            -- Damage
+            {
+                "pain mouse",
+                "#showtooltip\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][harm,nodead] Shadow Word: Pain",
+            },
+            {
+                "Plaugue mouse",
+                "#showtooltip\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][harm,nodead] Devouring Plague",
+            },
+            {
+                "Mind mouse",
+                "#showtooltip\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][harm,nodead] Mind Blast",
+            },
+            { "Mind Flay", "#showtooltip\n/cast [nochanneling,harm,nodead] Mind Flay" },
+            {
+                "Despelleje menta",
+                "#showtooltip\n/cast [@mouseover,harm,nodead,nochanneling][harm,nodead,nochanneling] Mind Flay",
+            },
+            { "swd", "#showtooltip\n/stopattack\n/cast [harm,nodead,nochanneling] Shadow Word: Death" },
+            {
+                "VE mouse",
+                "#showtooltip\n/stopmacro [channeling]\n/cast [@mouseover,harm,nodead][harm,nodead] Vampiric Embrace",
+            },
+            -- Interrupts and control
+            { "silence", "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][harm,nodead] Silence" },
+            {
+                "! Shackle",
+                "#showtooltip Shackle Undead\n/stopcasting\n/clearfocus [mod:shift][btn:2]\n"
+                    .. "/focus [@mouseover,harm,nodead][mod:shift,harm,nodead][btn:2,harm,nodead]\n"
+                    .. "/tm [@focus,harm,nodead] !5\n/cast [@focus,harm,nodead][harm,nodead] Shackle Undead",
+            },
+            -- Shield and healing: friendly mouseover, friendly target, then yourself. Holy heals
+            -- cannot be cast in Shadowform, so the heals drop it first.
+            {
+                "Escudo",
+                "#showtooltip\n/stopcasting\n"
+                    .. "/cast [mod:alt,@player][@mouseover,help,nodead][help,nodead][@player] Power Word: Shield",
+            },
+            {
+                "Flash",
+                "#showtooltip\n/cancelaura Shadowform\n/stopcasting\n"
+                    .. "/cast [@mouseover,help,nodead][help,nodead][@player] Flash Heal",
+            },
+            {
+                "Renovar Grande",
+                "#showtooltip\n/cancelaura Shadowform\n/stopcasting\n"
+                    .. "/cast [@mouseover,help,nodead][help,nodead][@player] Renew",
+            },
+            {
+                "Renovar Peque",
+                "#showtooltip\n/cancelaura Shadowform\n/cast [@mouseover,help,nodead][help,nodead][@player] Renew(Rank 2)",
+            },
+            {
+                "Rezo ", -- (the name ends in a space, as on Nick's list)
+                "#showtooltip\n/cancelaura Shadowform\n/stopcasting\n"
+                    .. "/cast [@mouseover,help,nodead][help,nodead][@player] Prayer of Healing",
+            },
+            -- (The sheet calls this one "Decursive", but the Decursive addon writes a macro of that
+            -- name itself, so it is kept apart.)
+            {
+                "Dispel",
+                "#showtooltip\n/stopcasting\n/cast [mod:shift] Will of the Forsaken;"
+                    .. "[mod:ctrl,@mouseover,help,nodead][mod:ctrl,help,nodead][mod:ctrl,@player] Abolish Disease;"
+                    .. "[@mouseover,exists,nodead][exists,nodead][@player] Dispel Magic",
+            },
+            -- Additional essentials
+            { "Inner Focus", "#showtooltip\n/cast [nochanneling] Inner Focus" },
+            { "Fade", "#showtooltip\n/stopcasting\n/cast Fade" },
+            { "Wand", "#showtooltip\n/cast [harm,nodead,nochanneling] !Shoot" },
+            { "Shadowform", "#showtooltip\n/cast !Shadowform" },
+            { "Dark Sacrifice", "#showtooltip\n/cast [nochanneling] Dark Sacrifice" },
+            {
+                "Dots flay",
+                "#showtooltip\n/stopmacro [channeling][noharm][dead]\n/cast [mod:shift] Devouring Plague\n"
+                    .. "/stopmacro [mod:shift]\n/castsequence reset=target/combat Shadow Word: Pain, "
+                    .. "Mind Flay, Mind Flay, Mind Flay, Mind Flay, Mind Flay, Mind Flay",
+            },
+        },
     },
 }
 

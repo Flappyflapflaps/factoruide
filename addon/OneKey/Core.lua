@@ -30,7 +30,7 @@
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.3.2"
+OK.VERSION = "0.4.0"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -108,7 +108,7 @@ local function AddReadyMade(db)
                 start = CopyTiles(ready.start),
                 loop = CopyTiles(ready.loop),
                 mod = ready.mod,
-                autoTarget = true,
+                autoTarget = ready.autoTarget ~= false,
                 autoAttack = false,
             })
         end
@@ -1297,6 +1297,8 @@ local function SlotHolds(slot, macro)
     return false
 end
 
+OK.SlotHolds = SlotHolds
+
 -- Every action button of the game's bars or of Dominos: { name =, slot =, command = }.
 -- A Dominos button keeps its slot and its binding command in attributes; with Dominos loaded the
 -- game's own (hidden) buttons are left out.
@@ -1590,7 +1592,11 @@ SLASH_ONEKEY2 = "/1k"
 SlashCmdList.ONEKEY = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     local key, name = msg:match("^key%s+(%S+)%s*(.*)$")
-    if msg == "reset" then
+    if msg == "macros" then
+        OK.SetUpSheet()
+    elseif msg == "macros undo" then
+        OK.UndoSheet()
+    elseif msg == "reset" then
         ResetSteps()
         OK.Print("every rotation starts again from its first tile.")
     elseif key then
