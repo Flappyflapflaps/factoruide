@@ -684,7 +684,10 @@ function game.click(name)
     local pre, post = b._scripts.PreClick, b._scripts.PostClick
     if pre then pre(b, "LeftButton", false) end
     local go = true
-    if wraps[b] then go = game.runSnippet(wraps[b], b, { button = "LeftButton", down = false }) ~= false end
+    -- game.noSnippets: as if the snippet that picks each press never ran.
+    if wraps[b] and not game.noSnippets then
+        go = game.runSnippet(wraps[b], b, { button = "LeftButton", down = false }) ~= false
+    end
     if go then
         -- The up click is the only one sent here: the button must act on it, whatever the game's
         -- "cast on key down" setting.
