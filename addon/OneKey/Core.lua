@@ -30,7 +30,7 @@
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.3.0"
+OK.VERSION = "0.3.1"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -1100,6 +1100,127 @@ function OK.DeleteMacro(rot)
     if index and index > 0 then DeleteMacro(index) end
 end
 
+-- Presses that reached each rotation's button, and how many were followed by a cast: the one
+-- thing that tells, from a screenshot of the window, which part of the way is not working.
+local stats = {} -- by rotation id: { presses =, casts =, at =, open = }
+local lastPress
+
+-- ---------------------------------------------------------------------------------------------
+-- The record: the last few times the game was played, kept in the saved file
+--
+-- The counts above are forgotten when the game closes. The record keeps them, with where each
+-- rotation was reached from, the spells that followed its presses, and anything the game refused
+-- or any error in OneKey, so the saved file alone tells afterwards whether presses cast.
+-- ---------------------------------------------------------------------------------------------
+
+local KEEP_SESSIONS = 10
+local KEEP_NOTES = 20
+local session -- this time's entry in OneKeyDB.record
+
+local function Stamp() return date and date("%Y-%m-%d %H:%M:%S") or "?" end
+
+local function Version()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    if not get then return OK.VERSION end
+    local ok, v = pcall(get, ADDON, "Version")
+    return ok and v or OK.VERSION
+end
+
+--- Opens this time's entry (at login), dropping the oldest past KEEP_SESSIONS.
+function OK.StartRecord()
+    local db = OK.db
+    if type(db.record) ~= "table" then db.record = {} end
+    local who = UnitName and UnitName("player") or "?"
+    session = { started = Stamp(), who = who, class = PlayerClass(), version = Version(), rotations = {}, notes = {} }
+    table.insert(db.record, session)
+    while #db.record > KEEP_SESSIONS do
+        table.remove(db.record, 1)
+    end
+    return session
+end
+
+--- Something worth knowing afterwards: a refused action, an error.
+function OK.Note(text)
+    if not session then return end
+    local notes = session.notes
+    if #notes < KEEP_NOTES then notes[#notes + 1] = Stamp() .. " " .. tostring(text) end
+end
+
+-- This time's entry for a rotation, by its name (what a reader of the file knows it by).
+local function Recorded(id)
+    if not session then return nil end
+    local rot
+    for _, r in ipairs(OK.db.rotations) do
+        if r.id == id then rot = r end
+    end
+    if not rot then return nil end
+    local r = session.rotations[rot.name]
+    if not r then
+        r = { presses = 0, casts = 0, spells = {} }
+        session.rotations[rot.name] = r
+    end
+    return r
+end
+
+-- Where a rotation is reached from now, as one line ("keys 1, BUTTON5; bar MultiBar5Button3").
+local function RecordWiring(rot, info)
+    local r = session and Recorded(rot.id)
+    if not r then return end
+    local keys = #info.keys > 0 and table.concat(info.keys, ", ") or "none"
+    local bars = #info.bars > 0 and table.concat(info.bars, ", ") or "none"
+    r.reached = "keys " .. keys .. "; bar " .. bars
+end
+
+-- A spell of the player's own that went off within a second and a half of a press.
+local function RecordSpell(spellId)
+    local s = lastPress
+    if not (s and session) then return end
+    if (GetTime and GetTime() or 0) - s.at > 1.5 then return end
+    local r = Recorded(s.id)
+    if not r then return end
+    local name = SpellNameOf(spellId) or tostring(spellId)
+    r.spells[name] = (r.spells[name] or 0) + 1
+end
+
+function OK.CountPress(id)
+    local s = stats[id]
+    if not s then
+        s = { id = id, presses = 0, casts = 0 }
+        stats[id] = s
+    end
+    s.presses = s.presses + 1
+    s.at = GetTime and GetTime() or 0
+    s.open = true
+    lastPress = s
+    local r = Recorded(id)
+    if r then
+        r.presses = r.presses + 1
+        r.lastPress = Stamp()
+    end
+end
+
+-- A cast of the player's own, within a second of a press not yet counted.
+local function CountCast()
+    local s = lastPress
+    if not (s and s.open) then return end
+    s.open = false
+    if (GetTime and GetTime() or 0) - s.at <= 1 then
+        s.casts = s.casts + 1
+        local r = Recorded(s.id)
+        if r then r.casts = r.casts + 1 end
+        if OK.RefreshEditor then OK.RefreshEditor() end
+    end
+end
+
+--- Starts the count again (after a change that should make presses cast).
+function OK.ResetStats(rot) stats[rot.id] = nil end
+
+--- Presses that reached the rotation and casts that followed, since the game was loaded.
+function OK.PressStats(rot)
+    local s = stats[rot.id]
+    return s and s.presses or 0, s and s.casts or 0
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Reaching the button
 --
@@ -1231,6 +1352,7 @@ function OK.Wire()
             addKey(rot.key)
         end
         wiring[rot.id] = info
+        RecordWiring(rot, info)
     end
 
     local parts = {}
@@ -1271,43 +1393,6 @@ function OK.SetKey(rot, key)
     rot.key = key
     OK.Wire()
     return key
-end
-
--- Presses that reached each rotation's button, and how many were followed by a cast: the one
--- thing that tells, from a screenshot of the window, which part of the way is not working.
-local stats = {} -- by rotation id: { presses =, casts =, at =, open = }
-local lastPress
-
-function OK.CountPress(id)
-    local s = stats[id]
-    if not s then
-        s = { presses = 0, casts = 0 }
-        stats[id] = s
-    end
-    s.presses = s.presses + 1
-    s.at = GetTime and GetTime() or 0
-    s.open = true
-    lastPress = s
-end
-
--- A cast of the player's own, within a second of a press not yet counted.
-local function CountCast()
-    local s = lastPress
-    if not (s and s.open) then return end
-    s.open = false
-    if (GetTime and GetTime() or 0) - s.at <= 1 then
-        s.casts = s.casts + 1
-        if OK.RefreshEditor then OK.RefreshEditor() end
-    end
-end
-
---- Starts the count again (after a change that should make presses cast).
-function OK.ResetStats(rot) stats[rot.id] = nil end
-
---- Presses that reached the rotation and casts that followed, since the game was loaded.
-function OK.PressStats(rot)
-    local s = stats[rot.id]
-    return s and s.presses or 0, s and s.casts or 0
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1404,9 +1489,12 @@ for _, event in ipairs({
 }) do
     pcall(watch.RegisterEvent, watch, event) -- (not every game version has every one)
 end
-watch:SetScript("OnEvent", function(_, event, unit)
+watch:SetScript("OnEvent", function(_, event, unit, _, spellId)
     if event:find("^UNIT_SPELLCAST") then
-        if unit == "player" then CountCast() end
+        if unit == "player" then
+            CountCast()
+            if event == "UNIT_SPELLCAST_SUCCEEDED" then RecordSpell(spellId) end
+        end
     else
         QueueWire()
     end
@@ -1423,6 +1511,9 @@ events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:SetScript("OnEvent", function(_, event, a1, a2)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         -- Should this game refuse the picture change, stop asking (the checks then say so).
+        if a1 == ADDON then
+            OK.Note((event == "ADDON_ACTION_BLOCKED" and "blocked: " or "forbidden: ") .. tostring(a2))
+        end
         if a1 == ADDON and tostring(a2):find("SetMacroSpell", 1, true) then
             OK.iconRefused = true
             if OK.RefreshEditor then OK.RefreshEditor() end
@@ -1431,6 +1522,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     end
     if event == "PLAYER_LOGIN" then
         OK.InitDB()
+        OK.StartRecord()
         Unhush() -- the voice back on, had the game closed in the middle of a press
         OK.Apply()
         for _, notice in ipairs(OK.notices or {}) do
@@ -1459,6 +1551,16 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
 end)
 
 function OK.Print(msg) print("|cff66ccffOneKey|r: " .. msg) end
+
+-- An error from OneKey's own files goes into the record too (then on to whatever showed it
+-- before: the game's own window, or an error addon).
+if geterrorhandler and seterrorhandler then
+    local before = geterrorhandler()
+    seterrorhandler(function(msg, ...)
+        if tostring(msg):find("OneKey", 1, true) then pcall(OK.Note, "error: " .. tostring(msg):sub(1, 300)) end
+        if before then return before(msg, ...) end
+    end)
+end
 
 SLASH_ONEKEY1 = "/onekey"
 SLASH_ONEKEY2 = "/1k"

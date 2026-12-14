@@ -958,6 +958,41 @@ check(
     "the key casts the macros in turn, nothing refused: " .. casts()
 )
 check(icon() == "Shadow Word: Pain", "and the bar shows the spell that comes next: " .. tostring(icon()))
+
+-- The record (0.3.1): the saved file says afterwards how the rotation was reached, how many
+-- presses arrived, how many casts followed and which spells, with no window to look at.
+do
+    local rec = OneKeyDB.record and OneKeyDB.record[#OneKeyDB.record]
+    check(rec and rec.who == "Rottíng" and rec.version == OK.VERSION, "this time's entry in the saved file")
+    local r = rec.rotations[nick.name]
+    check(
+        r and r.reached == "keys 1, BUTTON5; bar MultiBar5Button3",
+        "how it is reached: " .. tostring(r and r.reached)
+    )
+    check(r.presses >= 4 and r.casts >= 4, "presses and casts kept: " .. r.presses .. "/" .. r.casts)
+    check(
+        r.spells["Shadow Word: Pain"]
+            and r.spells["Devouring Plague"]
+            and r.spells["Mind Blast"]
+            and r.spells["Mind Flay"],
+        "the spells that followed presses"
+    )
+    local notes = #rec.notes
+    game.fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "CastSpellByName()")
+    check(#rec.notes == notes, "another addon's refusal is not noted")
+    game.fire("ADDON_ACTION_FORBIDDEN", "OneKey", "SetOverrideBindingClick()")
+    check(rec.notes[#rec.notes]:find("forbidden: SetOverrideBindingClick()", 1, true), "a refusal of ours is noted")
+    local shown = game.shownErrors or 0
+    geterrorhandler()("Interface/AddOns/OneKey/Core.lua:1: boom")
+    geterrorhandler()("Interface/AddOns/Other/x.lua:1: not ours")
+    check(rec.notes[#rec.notes]:find("error: .*OneKey.*boom"), "an error of ours is noted")
+    check((game.shownErrors or 0) == shown + 2, "and every error still reaches the game's own handler")
+    -- Only the last ten times are kept.
+    for _ = 1, 12 do
+        OK.StartRecord()
+    end
+    check(#OneKeyDB.record == 10, "ten sessions kept")
+end
 game.now = game.now + 2.5
 game.clickBar("MultiBar5Button3")
 check(casts():find("Mind Flay > Shadow Word: Pain$"), "a mouse click on the bar button casts too: " .. casts())

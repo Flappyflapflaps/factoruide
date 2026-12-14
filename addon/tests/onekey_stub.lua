@@ -297,6 +297,12 @@ function tContains(t, v)
 end
 function print() end
 function UnitClass() return "Priest", "PRIEST" end
+function UnitName() return "Rottíng" end
+date = os.date
+-- The game's error handler, which an addon may wrap.
+local errorHandler = function(msg) game.shownErrors = (game.shownErrors or 0) + 1 end
+function geterrorhandler() return errorHandler end
+function seterrorhandler(fn) errorHandler = fn end
 function InCombatLockdown() return game.combat end
 function GetTime() return game.now end
 
@@ -576,6 +582,7 @@ local function tryCast(name, unit)
     local on = (s.aim ~= "harm") and "me" or (unit == "mouseover") and "mouseover" or game.targetId
     table.insert(game.log, { t = game.now, spell = name, on = on })
     game.fire("UNIT_SPELLCAST_SENT", "player")
+    game.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-guid", name)
     game.gcdUntil = game.now + 1.5
     if s.cd then game.ready[low] = game.now + s.cd end
     if s.cast then game.castUntil = game.now + s.cast end

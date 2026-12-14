@@ -94,6 +94,10 @@ completely and start it again (a reload is not enough the first time: the window
 
 ## Changes
 
+- **0.3.1**: OneKey keeps a record of the last ten times you played in its saved file: for each
+  rotation, which keys and bar button reach it, how many presses arrived, how many casts followed and
+  which spells, plus anything the game refused or any OneKey error. Nothing changes on screen; it lets
+  a check afterwards say whether the key works without you looking at the window.
 - **0.3.0**: fixes "I press the button and nothing casts" on WoW Forever. The game refuses a bar macro
   that presses a hidden button, which is how every earlier version was wired. The key bound to the bar
   button now goes straight to the rotation, the bar button presses it on a mouse click, and a macro in
