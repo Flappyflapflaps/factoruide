@@ -135,7 +135,9 @@ function OK.Advise(rot, plan)
     if plan.engine == "best" then
         local blocker, blockerAt
         for i, tile in ipairs(plan.main) do
-            if tile.spell and i < #plan.main then
+            -- (A spell kept switched on, "!Auto Shot", is not held to the global cooldown and lets
+            -- the next line through.)
+            if tile.spell and i < #plan.main and not OK.KeptOn(tile.spell) then
                 local cd = OK.SpellFacts(tile.spell).cooldown
                 if cd == 0 then
                     blocker, blockerAt = tile, i

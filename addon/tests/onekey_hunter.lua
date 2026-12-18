@@ -44,19 +44,35 @@ local function newFight()
 end
 
 -- Classic hunter numbers: Arcane Shot instant with a 6 s cooldown; Auto Shot repeats by itself
--- once switched on and is not held up by the global cooldown.
+-- once switched on and is not held up by the global cooldown; Raptor Strike (next melee swing,
+-- 6 s cooldown, no global cooldown) and Wing Clip only in melee range, the shots only outside it.
 game.class = "HUNTER"
 game.level = 6
 game.spells = {
-    ["auto shot"] = { aim = "harm", toggle = true, offGcd = true },
+    ["auto shot"] = { aim = "harm", toggle = true, offGcd = true, ranged = true },
     ["hunter's mark"] = { aim = "harm" },
-    ["arcane shot"] = { cd = 6, aim = "harm" },
-    ["serpent sting"] = { aim = "harm" },
-    ["raptor strike"] = { cd = 6, aim = "harm" },
+    ["arcane shot"] = { cd = 6, aim = "harm", ranged = true },
+    ["serpent sting"] = { aim = "harm", ranged = true },
+    ["raptor strike"] = { cd = 6, aim = "harm", offGcd = true, melee = true },
+    ["wing clip"] = { aim = "harm", melee = true },
     ["shoot"] = { aim = "harm" },
 }
 
--- The account's saved file, as the priest left it.
+-- The account's saved file: the priest's rotation, and the two hunter rotations as 0.5.0 made
+-- them (unchanged), plus a copy of one the player changed.
+local function v050(id, name, start)
+    return {
+        id = id,
+        class = "HUNTER",
+        name = name,
+        mode = "order",
+        start = start,
+        loop = { { spell = "Arcane Shot" }, { spell = "!Auto Shot" } },
+        mod = "Raptor Strike",
+        autoTarget = true,
+        macro = id == 2 and "1K Hunter levell" or nil,
+    }
+end
 OneKeyDB = {
     rotations = {
         {
@@ -69,9 +85,12 @@ OneKeyDB = {
             mod = "Shoot",
             autoTarget = true,
         },
+        v050(2, "Hunter levelling", { { spell = "Hunter's Mark" } }),
+        v050(3, "Hunter with Sting", { { spell = "Hunter's Mark" }, { spell = "Serpent Sting" } }),
+        v050(4, "Hunter levelling", { { spell = "Serpent Sting" } }), -- (changed by the player)
     },
-    nextId = 1,
-    seen = { ["priest-shadow"] = true },
+    nextId = 4,
+    seen = { ["priest-shadow"] = true, ["hunter-levelling"] = true, ["hunter-sting"] = true },
     modifier = "alt",
     quiet = true,
 }
@@ -81,15 +100,28 @@ game.learn("Auto Shot", "Raptor Strike", "Hunter's Mark", "Arcane Shot", "Serpen
 game.fire("PLAYER_LOGIN")
 local db = OneKeyDB
 local mine = OK.MyRotations()
-check(#mine == 2, "a hunter sees the two hunter rotations only: " .. #mine)
+check(#mine == 3, "a hunter sees the hunter rotations only, none added: " .. #mine)
 check(db.rotations[1].class == "PRIEST" and db.rotations[1].name == "Shadow levelling", "the priest's own kept")
-local lev, sting = mine[1], mine[2]
-check(lev.name == "Hunter levelling" and lev.class == "HUNTER", "Hunter levelling first")
-check(sting.name == "Hunter with Sting", "Hunter with Sting second")
-check(lev.mode == "order" and lev.autoTarget == true, "in order, picks a target")
-check(db.seen["hunter-levelling"] and db.seen["hunter-sting"], "added once only")
+local lev, sting, changed = mine[1], mine[2], mine[3]
+local function shape(rot)
+    local out = { rot.mode, tostring(rot.mod) }
+    for _, row in ipairs({ rot.start, rot.loop }) do
+        for _, t in ipairs(row) do
+            out[#out + 1] = OK.TileName(t)
+        end
+    end
+    return table.concat(out, ", ")
+end
+local FULL = "best, Wing Clip, Hunter's Mark, Serpent Sting, Arcane Shot, !Auto Shot, Raptor Strike"
+check(shape(lev) == FULL, "0.5.0 Hunter levelling updated: " .. shape(lev))
+check(lev.macro == "1K Hunter levell" and lev.id == 2, "same rotation, same bar macro")
+check(shape(sting) == FULL, "0.5.0 Hunter with Sting updated too: " .. shape(sting))
+check(shape(changed) == "order, Raptor Strike, Serpent Sting, Arcane Shot, !Auto Shot", "a changed one left alone")
+check(db.upgraded["hunter-0.5.1"], "updated once only")
+lev.mod = "Shoot"
 game.fire("PLAYER_LOGIN")
-check(#OK.MyRotations() == 2, "not added twice at the next login")
+check(lev.mod == "Shoot" and #OK.MyRotations() == 3, "not again at the next login")
+lev.mod = "Wing Clip"
 
 -- The "!": the spellbook knows the spell without it.
 check(OK.Knows("!Auto Shot") and OK.KeptOn("!Auto Shot") and not OK.KeptOn("Auto Shot"), "! is understood")
@@ -99,71 +131,80 @@ check(OK.SpellAim("!Auto Shot") == "harm", "aim of a kept-on spell")
 check(OK.TileSpell({ spell = "!Auto Shot" }) == "Auto Shot", "the bar picture is the spell itself")
 check(OK.TileProblem({ spell = "!Auto Shot" }) == nil, "a kept-on spell the character knows is usable")
 
--- One text does it all: Mark once per target, Arcane Shot whenever ready, Auto Shot every press.
+-- One text does it all.
 OK.Apply()
 local plan = OK.Build(lev)
-check(plan.engine == "sequence", "the game's own list: " .. tostring(plan.engine))
+check(plan.engine == "best", "every line tried on every press: " .. tostring(plan.engine))
 local b = _G[OK.ButtonName(lev)]
 check(
     b._attr.okm1
         == "/targetenemy [noharm][dead]\n/stopmacro [channeling][noharm][dead]\n"
             .. "/castsequence reset=target Hunter's Mark, null\n"
-            .. "/castsequence reset=target/combat Arcane Shot\n/cast !Auto Shot",
+            .. "/castsequence reset=target Serpent Sting, null\n"
+            .. "/cast Arcane Shot\n/cast !Auto Shot\n/cast Raptor Strike",
     "hunter text:\n" .. tostring(b._attr.okm1)
 )
 check(#b._attr.okm1 <= 255, "fits one press")
-check(b._attr.okmodtext == "/targetenemy [noharm][dead]\n/cast [harm,nodead] Raptor Strike", "Alt: Raptor Strike")
+check(b._attr.okmodtext == nil, "Alt does nothing before Wing Clip is learnt")
 
--- Spamming the key for 20 seconds, five presses a second.
+-- At range, spamming the key for 20 seconds, five presses a second.
 game.combat = true
 newFight()
+game.close = false
 spam(b, 20)
-check(game.log[1].spell == "Hunter's Mark", "Hunter's Mark first: " .. casts())
-check(count("Hunter's Mark") == 1, "Hunter's Mark once per target: " .. casts())
+check(casts():match("^Hunter's Mark > Auto Shot > Serpent Sting > Arcane Shot"), "at range: " .. casts())
+check(count("Hunter's Mark") == 1 and count("Serpent Sting") == 1, "Mark and Sting once per target")
 check(count("Auto Shot") == 1 and game.on["auto shot"], "Auto Shot switched on once and stays on")
 check(game.switchedOff == 0, "spamming never switches Auto Shot off")
+check(count("Raptor Strike") == 0, "no Raptor Strike at range")
 local arcane = times("Arcane Shot")
-check(#arcane == 4, "Arcane Shot every time it is ready (4 in 20 s): " .. casts())
+check(#arcane == 3, "Arcane Shot every time it is ready (3 in 20 s after Mark and Sting): " .. casts())
 for i = 2, #arcane do
     check(arcane[i] - arcane[i - 1] < 6.3, "no Arcane Shot held back: " .. (arcane[i] - arcane[i - 1]))
 end
-check(game.log[2].spell == "Auto Shot" and game.log[2].t == game.log[1].t, "Auto Shot on the first press too")
 
--- A new target: marked again; Auto Shot carries on.
+-- The mob reaches you: Raptor Strike whenever it is ready, no shots, Auto Shot not switched off.
 local from = #game.log + 1
+game.close = true
+spam(b, 8)
+check(count("Raptor Strike", from) == 2, "in melee, Raptor Strike every 6 s: " .. casts(from))
+check(count("Arcane Shot", from) == 0, "no shots in melee: " .. casts(from))
+check(game.switchedOff == 0, "Auto Shot still never switched off")
+-- It steps back out: the shots again.
+from = #game.log + 1
+game.close = false
+spam(b, 6)
+check(count("Arcane Shot", from) == 1 and count("Raptor Strike", from) == 0, "back at range: " .. casts(from))
+
+-- A new target: marked and stung again.
+from = #game.log + 1
 game.setTarget("enemy")
 game.now = game.now + 2
-spam(b, 2)
-check(casts(from):match("^Hunter's Mark"), "new target, marked again: " .. casts(from))
-check(game.switchedOff == 0, "still never switched off")
+spam(b, 4)
+check(casts(from):match("^Hunter's Mark > Serpent Sting"), "new target: " .. casts(from))
 game.combat = false
 game.leaveCombat()
 
--- Alt held: Raptor Strike, and the rotation does not move on.
+-- Wing Clip learnt (level 12): Alt.
+game.learn("Wing Clip")
+game.fire("SPELLS_CHANGED")
+game.runTimers()
+check(b._attr.okmodtext == "/targetenemy [noharm][dead]\n/cast [harm,nodead] Wing Clip", "Alt: Wing Clip")
 game.combat = true
 newFight()
+game.close = true
 game.mods = { alt = true }
 game.press(b)
-check(casts() == "Raptor Strike", "Alt: Raptor Strike: " .. casts())
+check(casts() == "Wing Clip", "Alt in melee: " .. casts())
 game.mods = {}
+game.close = false
 game.combat = false
 game.leaveCombat()
 
--- Hunter with Sting: Mark and Sting once each, then the same.
-local sb = _G[OK.ButtonName(sting)]
-game.combat = true
-newFight()
-spam(sb, 8)
-check(casts():match("^Hunter's Mark > Auto Shot > Serpent Sting > Arcane Shot"), "with Sting: " .. casts())
-check(count("Serpent Sting") == 1 and game.switchedOff == 0, "Sting once, Auto Shot never off")
-game.combat = false
-game.leaveCombat()
-
--- The checks have nothing bad to say about the ready-made ones.
-for _, rot in ipairs({ lev, sting }) do
-    for _, a in ipairs(OK.Advise(rot)) do
-        check(a.tone ~= "bad" and a.tone ~= "warn", rot.name .. ": " .. a.text)
-    end
+-- The checks have nothing bad to say about it ("!Auto Shot" does not hold Raptor Strike back).
+for _, a in ipairs(OK.Advise(lev)) do
+    local onBar = a.text:find("not on a bar", 1, true) -- (true: its macro is on no bar yet)
+    check(onBar or (a.tone ~= "bad" and a.tone ~= "warn"), lev.name .. ": " .. a.text)
 end
 
 -- A hand-made row with plain Auto Shot: Checks offers to keep it on.
@@ -188,7 +229,7 @@ game.spellbook = { "Auto Shot", "Raptor Strike" }
 game.fire("SPELLS_CHANGED")
 game.runTimers()
 plan = OK.Build(lev)
-check(plan.engine == "single" and #plan.skipped == 2, "only Auto Shot is known: " .. plan.engine)
+check(plan.engine == "best" and #plan.skipped == 3, "only Auto Shot and Raptor Strike: " .. plan.engine)
 check(b._attr.okm1:find("/cast !Auto Shot", 1, true), "level 4 text: " .. b._attr.okm1)
 game.combat = true
 newFight()
@@ -196,12 +237,13 @@ spam(b, 5)
 check(casts() == "Auto Shot" and game.switchedOff == 0, "level 4: " .. casts())
 game.combat = false
 game.leaveCombat()
-game.spellbook = { "Auto Shot", "Raptor Strike", "Hunter's Mark", "Arcane Shot", "Serpent Sting" }
+game.spellbook = { "Auto Shot", "Raptor Strike", "Hunter's Mark", "Arcane Shot", "Serpent Sting", "Wing Clip" }
 game.fire("SPELLS_CHANGED")
 game.runTimers()
 
 -- On the bar: its macro, the key pointed at the rotation, and the picture.
 local name = OK.EnsureMacro(lev)
+game.slots[133] = nil
 check(name == "1K Hunter levell", "macro name: " .. tostring(name))
 _G.Dominos = {}
 game.barButton("MultiBar5Button1", 133, "MULTIACTIONBAR5BUTTON1")
@@ -217,8 +259,14 @@ check(game.icon(name) == "Hunter's Mark", "picture before the first press: " .. 
 game.pressKey("2")
 check(casts() == "Hunter's Mark > Auto Shot", "key 2: " .. casts())
 game.tick()
-check(game.icon(name) == "Arcane Shot", "then the picture shows Arcane Shot: " .. tostring(game.icon(name)))
+check(game.icon(name) == "Serpent Sting", "then the picture shows Serpent Sting: " .. tostring(game.icon(name)))
 game.combat = false
 game.leaveCombat()
+
+-- A hunter new to OneKey gets the one ready-made hunter rotation.
+OneKeyDB = nil
+OK.InitDB()
+check(#OK.MyRotations() == 1 and OK.MyRotations()[1].name == "Hunter levelling", "new: one hunter rotation")
+check(shape(OK.MyRotations()[1]) == FULL, "new: the full one")
 
 io.write("OneKey hunter: " .. checks .. " checks passed\n")

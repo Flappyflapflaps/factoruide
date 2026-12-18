@@ -68,26 +68,41 @@ OK.READY = {
             autoTarget = false,
         },
     },
-    -- Hunter (2026-12-18): Hunter's Mark once per target, then Arcane Shot whenever it is ready.
-    -- "!Auto Shot" goes on every press and only ever switches Auto Shot on, so spamming the key
-    -- never stops it (plain "Auto Shot" would switch it off on every other press).
+    -- Hunter (2026-12-18): Hunter's Mark and Serpent Sting once per target. Then every press tries,
+    -- in this order: Arcane Shot (when ready), "!Auto Shot" (only ever switches Auto Shot on, so
+    -- spamming never stops it) and Raptor Strike (it only goes off when the mob is in melee range,
+    -- where Auto Shot cannot fire; it also starts the melee swing). Best available, because a list
+    -- in order would wait on Raptor Strike at range. Alt: Wing Clip, once learnt (level 12).
     HUNTER = {
         {
             key = "hunter-levelling",
             name = "Hunter levelling",
-            note = "Hunter's Mark once per target, then Arcane Shot whenever it is ready. Auto Shot stays on. Alt: Raptor Strike.",
-            start = { "Hunter's Mark" },
-            loop = { "Arcane Shot", "!Auto Shot" },
-            mod = "Raptor Strike",
-        },
-        {
-            key = "hunter-sting",
-            name = "Hunter with Sting",
-            note = "The same, plus Serpent Sting once per target. Uses more mana. Alt: Raptor Strike.",
+            note = "Hunter's Mark and Serpent Sting once per target. Every press: Arcane Shot when ready, "
+                .. "Auto Shot kept on, Raptor Strike when the mob is in melee range. Alt: Wing Clip.",
             start = { "Hunter's Mark", "Serpent Sting" },
-            loop = { "Arcane Shot", "!Auto Shot" },
-            mod = "Raptor Strike",
+            mode = "best",
+            loop = { "Arcane Shot", "!Auto Shot", "Raptor Strike" },
+            mod = "Wing Clip",
         },
+    },
+}
+
+-- Ready-made rotations changed after players got them: a saved rotation of that class and name
+-- that still holds exactly an old version ("from") gets the new one, once. One the player changed
+-- is left alone.
+local HUNTER_050 = { start = { "Hunter's Mark" }, loop = { "Arcane Shot", "!Auto Shot" }, mod = "Raptor Strike" }
+local HUNTER_STING_050 =
+    { start = { "Hunter's Mark", "Serpent Sting" }, loop = { "Arcane Shot", "!Auto Shot" }, mod = "Raptor Strike" }
+local HUNTER_051 = OK.READY.HUNTER[1]
+OK.UPGRADES = {
+    { key = "hunter-0.5.1", class = "HUNTER", name = "Hunter levelling", from = HUNTER_050, to = HUNTER_051 },
+    -- (0.5.0's second hunter rotation: it gets Raptor Strike too, and so is the same as the first.)
+    {
+        key = "hunter-sting-0.5.1",
+        class = "HUNTER",
+        name = "Hunter with Sting",
+        from = HUNTER_STING_050,
+        to = HUNTER_051,
     },
 }
 
@@ -215,7 +230,8 @@ OK.COOLDOWNS = {
     ["mind blast"] = 8,
     ["devouring plague"] = 24,
     ["vampiric embrace"] = 30,
-    ["arcane shot"] = 6, -- (the Classic value)
+    ["arcane shot"] = 6, -- (the Classic values)
+    ["raptor strike"] = 6,
 }
 
 -- Spells that switch on and off when pressed again: wrong inside a rotation, right on the Alt key.
