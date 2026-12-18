@@ -15,6 +15,12 @@ completely and start it again (a reload is not enough the first time: the window
    - **Shadow shield pull**: Power Word: Shield on yourself first, then the same.
    - **Priest before 20**: Shadow Word: Pain and Mind Blast, then Smite.
    - **Cooldowns**: one button for Mind Blast, Devouring Plague and Vampiric Embrace, whichever is ready.
+
+   A hunter gets two:
+   - **Hunter levelling**: Hunter's Mark once per target, then Arcane Shot whenever it is ready, and
+     Auto Shot on every press (written `!Auto Shot`, so spamming the key never switches it off).
+     Hold Alt and press for Raptor Strike.
+   - **Hunter with Sting**: the same, plus Serpent Sting once per target (more mana).
 2. Open your spellbook and drag spells into the squares:
    - **1. New target**: each of these is cast once on every new target, as soon as it is ready.
    - **2. Then**: the main row. Choose **In order** or **Best available** at the top right.
@@ -94,8 +100,17 @@ completely and start it again (a reload is not enough the first time: the window
 - `/onekey key F`: give the rotation open in the window its own key (`/onekey key F shadow levelling`
   names it; `/onekey key none` takes the key away).
 
+## Spells that switch on and off
+
+- Auto Shot, the wand (Shoot) and Attack switch off when pressed again. Put a `!` in front of the name
+  (type `!Auto Shot` in a row's box) and every press only ever switches it on. As the last square of an
+  In order row it goes on every press, after the spell in turn. Checks offers **Keep it on** when it
+  sees plain Auto Shot in a row.
+
 ## Changes
 
+- **0.5.0**: ready-made hunter rotations (**Hunter levelling**, **Hunter with Sting**). A spell name can
+  start with `!` to keep it switched on (`!Auto Shot`); Checks offers that for plain Auto Shot.
 - **0.4.0**: the level 60 Shadow sheet is built in. Two new ready-made rotations: **Shadow Solo 60**
   (Shadow Word: Pain, then six Mind Flays; Alt = wand) and **Shadow Raid 60** (Mind Blast, Mind Flay,
   Mind Flay; Pain, Plague, Death and Embrace by hand; never picks a target). A priest of level 40 or more

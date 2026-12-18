@@ -34,5 +34,5 @@ else
     show
     show profile
     # OneKey (a separate addon): its own test file.
-    if command -v luajit >/dev/null 2>&1; then luajit addon/tests/onekey.lua; fi
+    if command -v luajit >/dev/null 2>&1; then luajit addon/tests/onekey.lua && luajit addon/tests/onekey_hunter.lua; fi
 fi

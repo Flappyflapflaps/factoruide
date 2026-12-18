@@ -82,7 +82,22 @@ function OK.Advise(rot, plan)
     for _, row in ipairs({ "start", "loop" }) do
         for i, v in ipairs(rot[row]) do
             local tile = OK.Tile(v)
-            if tile.spell and OK.TOGGLES[tile.spell:lower()] then
+            local toggle = tile.spell and OK.TOGGLES[tile.spell:lower()]
+            if toggle == "keep" then
+                -- (Auto Shot: wanted on every press, so it is kept switched on instead.)
+                add(
+                    "bad",
+                    tile.spell .. " switches off when pressed again, so spamming the key would stop it. Keep it on?",
+                    "Keep it on",
+                    function()
+                        if type(rot[row][i]) == "table" then
+                            rot[row][i].spell = "!" .. tile.spell
+                        else
+                            rot[row][i] = { spell = "!" .. tile.spell }
+                        end
+                    end
+                )
+            elseif toggle then
                 add(
                     "bad",
                     tile.spell

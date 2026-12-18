@@ -68,6 +68,27 @@ OK.READY = {
             autoTarget = false,
         },
     },
+    -- Hunter (2026-12-18): Hunter's Mark once per target, then Arcane Shot whenever it is ready.
+    -- "!Auto Shot" goes on every press and only ever switches Auto Shot on, so spamming the key
+    -- never stops it (plain "Auto Shot" would switch it off on every other press).
+    HUNTER = {
+        {
+            key = "hunter-levelling",
+            name = "Hunter levelling",
+            note = "Hunter's Mark once per target, then Arcane Shot whenever it is ready. Auto Shot stays on. Alt: Raptor Strike.",
+            start = { "Hunter's Mark" },
+            loop = { "Arcane Shot", "!Auto Shot" },
+            mod = "Raptor Strike",
+        },
+        {
+            key = "hunter-sting",
+            name = "Hunter with Sting",
+            note = "The same, plus Serpent Sting once per target. Uses more mana. Alt: Raptor Strike.",
+            start = { "Hunter's Mark", "Serpent Sting" },
+            loop = { "Arcane Shot", "!Auto Shot" },
+            mod = "Raptor Strike",
+        },
+    },
 }
 
 -- Macro sheets: written into the player's macros by OneKey (see Setup.lua), so nothing has to be
@@ -194,11 +215,13 @@ OK.COOLDOWNS = {
     ["mind blast"] = 8,
     ["devouring plague"] = 24,
     ["vampiric embrace"] = 30,
+    ["arcane shot"] = 6, -- (the Classic value)
 }
 
 -- Spells that switch on and off when pressed again: wrong inside a rotation, right on the Alt key.
+-- "keep": better kept switched on inside the rotation ("!Auto Shot"), and Checks offers that.
 OK.TOGGLES = {
     ["shoot"] = true,
-    ["auto shot"] = true,
+    ["auto shot"] = "keep",
     ["attack"] = true,
 }

@@ -296,7 +296,7 @@ function tContains(t, v)
     return false
 end
 function print() end
-function UnitClass() return "Priest", "PRIEST" end
+function UnitClass() return "Priest", game.class or "PRIEST" end
 function UnitName() return "Rottíng" end
 function UnitLevel() return game.level or 10 end
 function GetRealmName() return "Christ" end
@@ -575,7 +575,12 @@ function game.leaveCombat()
     end
 end
 
+-- game.on: spells switched on that repeat by themselves (Auto Shot). "/cast Auto Shot" switches
+-- it off again when it is on; "/cast !Auto Shot" only ever switches it on. Such a spell (offGcd)
+-- neither waits for nor starts the global cooldown.
 local function tryCast(name, unit)
+    local keep = name:match("^%s*!") ~= nil
+    name = name:gsub("^%s*!%s*", "")
     local low = name:lower()
     local s = game.spells[low]
     local knows = false
@@ -583,7 +588,14 @@ local function tryCast(name, unit)
         if k:lower() == low then knows = true end
     end
     if not s or not knows then return false end
-    if game.now < game.gcdUntil or game.now < game.castUntil then return false end
+    game.on = game.on or {}
+    if s.toggle and game.on[low] then
+        if keep then return false end
+        game.on[low] = nil
+        game.switchedOff = (game.switchedOff or 0) + 1
+        return false
+    end
+    if not s.offGcd and (game.now < game.gcdUntil or game.now < game.castUntil) then return false end
     if (game.ready[low] or 0) > game.now then return false end
     local aimed = unit == "mouseover" and game.mouseover or game.target
     if s.aim == "harm" and unit ~= "player" and aimed ~= "enemy" then return false end
@@ -596,7 +608,8 @@ local function tryCast(name, unit)
     table.insert(game.log, { t = game.now, spell = name, on = on })
     game.fire("UNIT_SPELLCAST_SENT", "player")
     game.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-guid", name)
-    game.gcdUntil = game.now + 1.5
+    if s.toggle then game.on[low] = true end
+    if not s.offGcd then game.gcdUntil = game.now + 1.5 end
     if s.cd then game.ready[low] = game.now + s.cd end
     if s.cast then game.castUntil = game.now + s.cast end
     if s.channel then game.channelUntil = game.now + s.channel end

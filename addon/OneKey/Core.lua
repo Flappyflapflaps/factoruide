@@ -30,7 +30,7 @@
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.4.0"
+OK.VERSION = "0.5.0"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -45,6 +45,8 @@ OK.MODIFIERS = MODIFIERS
 -- ---------------------------------------------------------------------------------------------
 -- Tiles: what one square of a rotation holds
 --   { spell = "Mind Blast", id = 8092 }      a spell (the id only helps the icon and tooltip)
+--   { spell = "!Auto Shot" }                  "!" in front: a spell that switches on and off is
+--                                             only ever switched on (the game's own "/cast !")
 --   { macro = "My macro" }                    one of the player's own macros, by name (always
 --                                             its current text)
 --   { text = "/use 13", title = "Trinket" }   macro lines typed in the OneKey window
@@ -256,22 +258,32 @@ local function ScanSpellbook()
     OK.spellbookRead = found > 0
 end
 
+--- A spell's name without the "!" that keeps it switched on ("!Auto Shot" -> "Auto Shot"): the
+--- spellbook, icons and cooldowns know it by that name.
+local function Bare(name) return (tostring(name or ""):gsub("^%s*!%s*", "")) end
+OK.Bare = Bare
+
+--- True when the name asks for the spell to be kept switched on ("!Auto Shot").
+function OK.KeptOn(name) return type(name) == "string" and name:match("^%s*!") ~= nil end
+
 --- True when the character can cast this spell now. When the spellbook cannot be read at all,
 --- every spell counts as known (the game then simply refuses what is not learnt).
 function OK.Knows(name)
-    if not name or name == "" then return false end
+    if not name or Bare(name) == "" then return false end
     if not OK.spellbookRead then return true end
-    return known[name:lower()] ~= nil
+    return known[Bare(name):lower()] ~= nil
 end
 
---- The spell's name as the spellbook writes it ("mind flay" -> "Mind Flay"), or the name as typed.
+--- The spell's name as the spellbook writes it ("mind flay" -> "Mind Flay", "!auto shot" ->
+--- "!Auto Shot"), or the name as typed.
 function OK.ProperName(name)
-    local k = known[name:lower()]
-    return k and k.name or name
+    local k = known[Bare(name):lower()]
+    if not k then return name end
+    return (OK.KeptOn(name) and "!" or "") .. k.name
 end
 
 function OK.SpellId(name)
-    local k = name and known[name:lower()]
+    local k = name and known[Bare(name):lower()]
     return k and k.id or nil
 end
 
@@ -283,6 +295,7 @@ local function Plain(v)
 end
 
 local function SpellIcon(name)
+    name = Bare(name)
     if C_Spell and C_Spell.GetSpellTexture then
         local ok, icon = pcall(C_Spell.GetSpellTexture, name)
         if ok and Plain(icon) then return icon end
@@ -298,6 +311,7 @@ OK.SpellIcon = SpellIcon
 -- "harm" (needs a live enemy), "self" (cast on me) or "none" (needs no target), from what the
 -- game says about the spell, else from the lists in Defaults.lua, else "harm".
 local function SpellAim(name)
+    name = Bare(name)
     local low = name:lower()
     if OK.SELF[low] then return "self" end
     if OK.NOTARGET[low] then return "none" end
@@ -325,7 +339,7 @@ function OK.SpellFacts(name)
         ms = Plain(ms)
         if ok and type(ms) == "number" then facts.cooldown = ms / 1000 end
     end
-    local fallback = OK.COOLDOWNS[name:lower()]
+    local fallback = OK.COOLDOWNS[Bare(name):lower()]
     if fallback and (facts.cooldown == nil or facts.cooldown == 0) then facts.cooldown = fallback end
     return facts
 end
@@ -434,7 +448,7 @@ end
 --- lines, what they name. Nil when it cannot be told (a macro that only uses an item, say).
 function OK.TileSpell(tile)
     local kind = OK.TileKind(tile)
-    if kind == "spell" then return tile.spell end
+    if kind == "spell" then return Bare(tile.spell) end
     if kind == "macro" then
         local _, body = OK.MacroInfo(tile.macro)
         if not body then return nil end
@@ -745,11 +759,18 @@ function OK.Build(rot)
                 plan.steps[1] = assemble({})
             end
         else
-            local names = {}
-            for _, tile in ipairs(main) do
-                names[#names + 1] = tile.spell
+            -- A last spell kept switched on ("!Auto Shot") is not part of the game's list (a list
+            -- would switch it off again): it goes on every press after the list instead. Kept on
+            -- anywhere else, the row is cast one square per press.
+            local names, listable = {}, allMainHarm
+            for i, tile in ipairs(main) do
+                if OK.KeptOn(tile.spell) then
+                    if i < #main then listable = false end
+                else
+                    names[#names + 1] = tile.spell
+                end
             end
-            local seqKey = allMainHarm and ("reset=target/combat " .. table.concat(names, ", "))
+            local seqKey = listable and ("reset=target/combat " .. table.concat(names, ", "))
             local seq = seqKey and ("/castsequence " .. cond(last.spell) .. seqKey)
             if seq and #seq <= MACRO_LIMIT - RESERVE then
                 -- The game's own list: it moves on only when the spell in turn really went off. When
@@ -787,7 +808,7 @@ function OK.Build(rot)
         if not tile.spell then plan.free = true end
     end
     -- The picture before any press: the first spell a new target gets.
-    plan.icon = once[1] and once[1].spell or nil
+    plan.icon = once[1] and Bare(once[1].spell) or nil
     for _, tile in ipairs(main) do
         plan.icon = plan.icon or OK.TileSpell(tile)
     end
@@ -1074,10 +1095,10 @@ function OK.NextSpell(rot)
     local plan, b = plans[rot.id], buttons[rot.id]
     if not (plan and b) then return nil end
     local mod = b:GetAttribute("okmod")
-    if mod and plan.modText and Holds("[mod:" .. mod .. "] 1") then return rot.mod end
+    if mod and plan.modText and Holds("[mod:" .. mod .. "] 1") then return Bare(rot.mod) end
     for _, group in ipairs(plan.onceGroups) do
         local tile = group.tiles[SequenceAt(group.key)]
-        if tile then return tile.spell end
+        if tile then return Bare(tile.spell) end
     end
     local main = plan.main
     if #main == 0 then return nil end
