@@ -16,11 +16,11 @@ completely and start it again (a reload is not enough the first time: the window
    - **Priest before 20**: Shadow Word: Pain and Mind Blast, then Smite.
    - **Cooldowns**: one button for Mind Blast, Devouring Plague and Vampiric Embrace, whichever is ready.
 
-   A hunter gets two:
-   - **Hunter levelling**: Hunter's Mark once per target, then Arcane Shot whenever it is ready, and
-     Auto Shot on every press (written `!Auto Shot`, so spamming the key never switches it off).
-     Hold Alt and press for Raptor Strike.
-   - **Hunter with Sting**: the same, plus Serpent Sting once per target (more mana).
+   A hunter gets **Hunter levelling**: Hunter's Mark and Serpent Sting once per target, then on every
+   press Arcane Shot when it is ready, Auto Shot (written `!Auto Shot`, so spamming the key never switches
+   it off) and Raptor Strike, which only goes off when the mob is in melee range. Hold Alt and press for
+   Wing Clip (from level 12). The red "Out of range" text from Raptor Strike at range is hidden by the
+   tick box **Hide the "not ready yet" voice and red text**.
 2. Open your spellbook and drag spells into the squares:
    - **1. New target**: each of these is cast once on every new target, as soon as it is ready.
    - **2. Then**: the main row. Choose **In order** or **Best available** at the top right.
@@ -109,6 +109,10 @@ completely and start it again (a reload is not enough the first time: the window
 
 ## Changes
 
+- **0.5.1**: Hunter levelling now also casts Serpent Sting once per target and Raptor Strike whenever the
+  mob is in melee range (Best available: every press tries Arcane Shot, Auto Shot, Raptor Strike). Alt is
+  Wing Clip. The 0.5.0 hunter rotations are updated by themselves unless you changed them; **Hunter with
+  Sting** becomes the same as Hunter levelling, so one can be deleted.
 - **0.5.0**: ready-made hunter rotations (**Hunter levelling**, **Hunter with Sting**). A spell name can
   start with `!` to keep it switched on (`!Auto Shot`); Checks offers that for plain Auto Shot.
 - **0.4.0**: the level 60 Shadow sheet is built in. Two new ready-made rotations: **Shadow Solo 60**

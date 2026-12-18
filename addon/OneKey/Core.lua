@@ -30,7 +30,7 @@
 local ADDON, OK = ...
 _G.OneKey = OK
 
-OK.VERSION = "0.5.0"
+OK.VERSION = "0.5.1"
 
 local BUTTON_PREFIX = "OneKeyButton"
 local HELPER_PREFIX = "OneKeyH"
@@ -117,6 +117,41 @@ local function AddReadyMade(db)
     end
 end
 
+-- A ready-made rotation the player has not changed gets its newer version (OK.UPGRADES, once each).
+local function Names(list)
+    local out = {}
+    for i, v in ipairs(list or {}) do
+        out[i] = OK.TileName(Tile(v))
+    end
+    return table.concat(out, "\n")
+end
+local function Same(rot, shape)
+    return (rot.mode or "order") == (shape.mode or "order")
+        and Names(rot.start) == Names(shape.start)
+        and Names(rot.loop) == Names(shape.loop)
+        and (rot.mod or "") == (shape.mod or "")
+end
+local function UpgradeReadyMade(db)
+    local class = PlayerClass()
+    db.upgraded = db.upgraded or {}
+    for _, up in ipairs(OK.UPGRADES or {}) do
+        if up.class == class and not db.upgraded[up.key] then
+            db.upgraded[up.key] = true
+            for _, rot in ipairs(db.rotations) do
+                if rot.class == class and rot.name == up.name and Same(rot, up.from) then
+                    rot.note = up.to.note
+                    rot.mode = up.to.mode or "order"
+                    rot.start = CopyTiles(up.to.start)
+                    rot.loop = CopyTiles(up.to.loop)
+                    rot.mod = up.to.mod
+                    OK.notices = OK.notices or {}
+                    table.insert(OK.notices, '"' .. rot.name .. '" updated: ' .. tostring(up.to.note))
+                end
+            end
+        end
+    end
+end
+
 -- Rotations saved by version 0.1 held plain spell names and no mode.
 local function Upgrade(rot)
     rot.mode = (rot.mode == "best") and "best" or "order"
@@ -171,6 +206,7 @@ function OK.InitDB()
         Upgrade(rot)
     end
     CycleMacroRows(db)
+    UpgradeReadyMade(db)
     AddReadyMade(db)
     OK.db = db
     return db

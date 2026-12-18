@@ -595,6 +595,8 @@ local function tryCast(name, unit)
         game.switchedOff = (game.switchedOff or 0) + 1
         return false
     end
+    -- game.close: the target is in melee range, where ranged spells cannot go off and melee ones can.
+    if (s.ranged and game.close) or (s.melee and not game.close) then return false end
     if not s.offGcd and (game.now < game.gcdUntil or game.now < game.castUntil) then return false end
     if (game.ready[low] or 0) > game.now then return false end
     local aimed = unit == "mouseover" and game.mouseover or game.target
